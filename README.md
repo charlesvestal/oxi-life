@@ -95,7 +95,8 @@ The pads show 8 of the world's 16 rows. Tap a pad to toggle its cell.
 | OUTPUT | MIDI ports | CV range | gate level | CV 5–8 |
 | CLOCK | source | clock-in PPQN | clock-out PPQN | MIDI clock out |
 | CONTROL | simulation CCs | CC-in base | CC echo | note input |
-| SYSTEM | system channel | synth on/off | save settings | bootloader |
+| AUDIO | synth: off / USB / jack / both | jack carrier | jack level | jack mode |
+| SYSTEM | system channel | save settings | bootloader | |
 
 The settings work as on the Plinky; see plinky-life's
 [manual](https://github.com/charlesvestal/plinky-life/blob/main/docs/manual.md) for
@@ -136,8 +137,16 @@ the envelope to that sound's own values; an encoder push returns them there.
 
 The OXI ONE has no audio output of its own, so the synth plays over USB: "Oxi Life"
 appears on the computer as a stereo 48 kHz input. Record it in any audio app. The
-synth only renders while something records it. Turn it off with SYNTH on the SYSTEM
-page; while the computer records, that slot shows the synth's share of the CPU.
+synth only renders while something plays it. SYNTH on the AUDIO page chooses where
+it plays; while it renders, that slot shows the synth's share of the CPU (about 55%).
+
+**The clock-out jack as audio (lo-fi).** SYNTH set to JACK or BOTH plays the synth on
+the clock-out jack as PWM: tip left, ring right, into a line input with a plain 3.5 mm
+stereo cable. The jack then sends no clock or start/stop. It works, but with a steady
+hiss and some grit: the jack's output stage was made for clock pulses, and no carrier,
+noise shaping or balanced mode improved it on a line input. Keep the carrier at 48K;
+faster ones break up. Don't plug headphones straight in: the output sits at a DC
+offset of about 2.5 V.
 
 ## Outputs
 
