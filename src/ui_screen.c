@@ -3,6 +3,7 @@
 
 #include "gfx.h"
 #include "store.h"
+#include "synth/synth.h"
 #include "ui.h"
 
 #define RIGHT_X 64
@@ -82,6 +83,9 @@ static void draw_slots(const ui_t *u)
         char value[16];
         param_format(u->e, p, u->voice, value, sizeof(value));
         if (u->confirm && u->confirm_param == p) snprintf(value, sizeof(value), "AGAIN");
+        /* while the computer records, the synth's share of the CPU */
+        if (p == P_SYNTH && u->e->cfg.synth && synth_streaming())
+            snprintf(value, sizeof(value), "%d%%", synth_load());
         gfx_text(RIGHT_X + 3, y, param_label(p), true, 1);
         int w = gfx_text_width(value, 1);
         gfx_text(RIGHT_EDGE - w, y, value, true, 1);

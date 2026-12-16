@@ -11,6 +11,7 @@
 #include "leds.h"
 #include "output.h"
 #include "store.h"
+#include "synth/synth.h"
 #include "system.h"
 #include "ui.h"
 
@@ -44,6 +45,8 @@ void output_panic(void) {}
 uint32_t system_micros(void) { return fake_us; }
 void system_enter_bootloader(void) { exit(0); }
 void system_delay_ms(uint32_t ms) { (void)ms; }
+bool synth_streaming(void) { return true; }
+int synth_load(void) { return 34; }
 
 /* --- the picture ------------------------------------------------------------ */
 
