@@ -8,7 +8,8 @@ keeps evolving by Conway's rules on its own clock. Four voices walk through it a
 their own speeds and play whatever cells they find alive. A column with nothing
 alive in it is a rest, and that is where the rhythm comes from.
 
-It plays over MIDI (USB and TRS) and CV/gate. The OXI ONE has no synth of its own.
+It plays over MIDI (USB and TRS) and CV/gate, and through Plinky's synth engine,
+which the computer hears as a USB audio input.
 
 > [!WARNING]
 > **Saving writes to the OXI ONE's external flash, which also holds your projects
@@ -85,13 +86,16 @@ The pads show 8 of the world's 16 rows. Tap a pad to toggle its cell.
 | HOME | tempo | swing | scale | root |
 | WORLD | generation rate | rule | loop | octave |
 | ALIVE | floor | seed amount | stall | shuffle pattern |
+| FX | reverb | space | echo | echo time |
 | *voice* PLAY | rate | pick | order | pitch |
 | *voice* SHAPE | length | accent | MIDI channel | every |
 | *voice* CHANCE | skip | ratchet | tie | keyboard velocity |
+| *voice* SOUND | sound | shape | level | |
+| *voice* ENV | attack | decay | sustain | release |
 | OUTPUT | MIDI ports | CV range | gate level | CV 5–8 |
 | CLOCK | source | clock-in PPQN | clock-out PPQN | MIDI clock out |
 | CONTROL | simulation CCs | CC-in base | CC echo | note input |
-| SYSTEM | system channel | save settings | bootloader | |
+| SYSTEM | system channel | synth on/off | save settings | bootloader |
 
 The settings work as on the Plinky; see plinky-life's
 [manual](https://github.com/charlesvestal/plinky-life/blob/main/docs/manual.md) for
@@ -123,10 +127,23 @@ Each column is a string one scale degree above the one to its left, and pitch
 rises one degree per pad going up a column. Roots are lit brighter. It plays
 the selected voice on its channel and CV/gate while the sequence runs.
 
+## The synth
+
+Each voice plays one of Plinky's sounds (Glass, Pluck, Pad, Bass, Plinky, Bell,
+Keys, Square, Reed, Noise) through Plinky's engine: 8 synth voices shared by the four
+sequencer voices, then its delay and shimmer reverb. Picking a sound sets SHAPE and
+the envelope to that sound's own values; an encoder push returns them there.
+
+The OXI ONE has no audio output of its own, so the synth plays over USB: "Oxi Life"
+appears on the computer as a stereo 48 kHz input. Record it in any audio app. The
+synth only renders while something records it. Turn it off with SYNTH on the SYSTEM
+page; while the computer records, that slot shows the synth's share of the CPU.
+
 ## Outputs
 
 | Output | Carries |
 |---|---|
+| USB audio | the synth, stereo, 48 kHz |
 | MIDI | each voice on its own channel (1–4 by default), USB and TRS; ALL chords go out whole |
 | CV 1–4 | voice pitch, 1 V per octave, MIDI note 36 at 0 V. Range 0–5 V, or −3 to +5 V; notes outside it fold by octaves |
 | CV 5–8 | voice velocity, 0–5 V. With CV 5–8 set to WORLD: how full the world is, how much it changed, births, deaths |
@@ -158,6 +175,7 @@ git submodule update --init
 make            # build/oxi_life.bin, .syx, .hex
 make test       # desktop tests, and plinky-life's own
 sh test/preview.sh out.png    # render the screen and pads from the UI code
+sh test/render.sh out.wav     # play the default scene through the synth
 ```
 
 `-DOXI_LIFE_DEBUG=ON` builds in the SDK's USB debugger (`tools/oxi_one_debug.py`).
@@ -174,6 +192,7 @@ src/record.c      scenes and settings as bytes
 src/output.c      MIDI, CV, gates and clock out
 src/store.c       the flash
 src/ui_*.c        pads, buttons, encoders and the screen
+src/synth/        Plinky's engine (pk.c), its render interrupt, and USB audio
 external/plinky-life   the shared headers: world, selection, scales, voices, loop
 test/             desktop tests and the screen preview
 docs/             design spec and the hardware checklist
@@ -181,4 +200,4 @@ docs/             design spec and the hardware checklist
 
 ## Licence
 
-MIT.
+MIT. The synth engine is Plinky's, also MIT; see [LICENSING.md](LICENSING.md).
