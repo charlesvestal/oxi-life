@@ -313,6 +313,7 @@ static void sync_synth(const transport_t *t)
         synth_panic();
     }
     synth_on_applied = eng->cfg.synth;
+    synth_set_jack(eng->cfg.jack_rate, eng->cfg.jack_level);
     synth_set_outputs(eng->cfg.synth);
 
     for (int v = 0; v < LIFE_VOICES; ++v) {

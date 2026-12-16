@@ -58,6 +58,8 @@ typedef struct {
     uint8_t keys_vel;       /* keyboard velocity 1-127 */
     uint8_t sys_channel;    /* 1-16, for CCs in and out */
     uint8_t synth;          /* where the synth plays: 0 off, 1 USB, 2 the clock-out jack, 3 both */
+    uint8_t jack_rate;      /* the jack's PWM carrier: 0 48 kHz, 1 96 kHz, 2 192 kHz */
+    uint8_t jack_level;     /* the jack's level: 0 1x, 1 1.6x, 2 2.5x */
 } life_settings_t;
 
 /* Everything a scene saves. */

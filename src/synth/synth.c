@@ -143,13 +143,16 @@ static uint32_t next_frame(void)
    sizes to the drift; with USB alone, the render tops the USB ring up to the
    computer's clock. */
 
-/* The jack: PWM at 48 kHz, one period per frame, 1750 steps (~10.8 bits).
-   192 kHz with noise shaping was tried: it cut the quantisation noise on
-   paper but crackled on the jack and left its hiss, which is analog, as it
-   was. */
-#define PWM_COUNTS    1750u   /* 84 MHz / 1750 = 48 kHz exactly */
+/* The jack: PWM at 48, 96 or 192 kHz, holding each 48 kHz frame for one, two
+   or four periods. The faster carriers have fewer steps (1750, 875, 437.5)
+   but sit further from the input's own sample rate. 192 kHz alternates
+   periods of 437 and 438 counts, exactly 192 kHz on average. */
 #define PWM_PRIORITY  3       /* short, and its timing is the sound */
-#define JACK_GAIN     1.6f    /* the engine peaks near -6 dBFS: louder, still clear of the knee */
+static const uint16_t pwm_counts[3] = { 1750, 875, 437 };
+static const uint8_t pwm_hold[3] = { 1, 2, 4 };
+static const float jack_gains[3] = { 1.0f, 1.6f, 2.5f };
+static volatile uint8_t jack_rate, jack_rate_set = 0xFF;
+static volatile float jack_gain = 1.6f;
 #define JACK_KNEE     0.85f   /* linear below this, limited smoothly above */
 #define SLACK_FRAMES  16u
 
@@ -167,11 +170,11 @@ static void push(uint32_t *buf, volatile uint32_t *head, volatile uint32_t *tail
     *head = h + 1;
 }
 
-/* JACK_GAIN times the level, exactly linear up to JACK_KNEE of full scale,
+/* jack_gain times the level, exactly linear up to JACK_KNEE of full scale,
    then a smooth limit towards full scale, so rare peaks never clip hard. */
 static int16_t soft(int16_t x)
 {
-    float v = (float)x * (JACK_GAIN / 32768.0f);
+    float v = (float)x * (jack_gain / 32768.0f);
     float a = v < 0.0f ? -v : v;
     if (a > JACK_KNEE) {
         float k = (a - JACK_KNEE) / (1.0f - JACK_KNEE);
@@ -228,20 +231,56 @@ void TIM4_IRQHandler(void)
     }
 }
 
-/* 48 kHz: the next frame onto the jack, silence (the midpoint) if none. */
+static uint32_t hold_left;
+static int32_t jack_l, jack_r;
+
+/* Every PWM period: a new frame every pwm_hold periods, held in between. */
 void TIM3_IRQHandler(void)
 {
     TIM3->SR = ~TIM_SR_UIF;
-    uint32_t f = 0;
-    uint32_t tail = jring_tail;
-    if (jring_head != tail) {
-        __atomic_thread_fence(__ATOMIC_ACQUIRE);
-        f = jring[tail & (RING_FRAMES - 1)];
-        jring_tail = tail + 1;
+    uint32_t counts = pwm_counts[jack_rate];
+    if (hold_left == 0) {
+        hold_left = pwm_hold[jack_rate];
+        uint32_t f = 0;   /* silence: the midpoint */
+        uint32_t tail = jring_tail;
+        if (jring_head != tail) {
+            __atomic_thread_fence(__ATOMIC_ACQUIRE);
+            f = jring[tail & (RING_FRAMES - 1)];
+            jring_tail = tail + 1;
+        }
+        jack_l = (int16_t)(f & 0xFFFF);
+        jack_r = (int16_t)(f >> 16);
+        TIM3->CCR2 = (uint32_t)((jack_l + 32768) * (int32_t)counts) >> 16;   /* PC7, the tip */
+        TIM3->CCR1 = (uint32_t)((jack_r + 32768) * (int32_t)counts) >> 16;   /* PC6, the ring */
     }
-    int32_t l = (int16_t)(f & 0xFFFF), r = (int16_t)(f >> 16);
-    TIM3->CCR2 = (uint32_t)((l + 32768) * (int32_t)PWM_COUNTS) >> 16;   /* PC7, the tip */
-    TIM3->CCR1 = (uint32_t)((r + 32768) * (int32_t)PWM_COUNTS) >> 16;   /* PC6, the ring */
+    --hold_left;
+    if (jack_rate == 2) TIM3->ARR = (TIM3->ARR == counts - 1) ? counts : counts - 1;   /* 437.5 */
+}
+
+static void start_pwm(uint8_t rate)
+{
+    TIM3->CR1 = 0;
+    jack_rate = rate;
+    hold_left = 0;
+    TIM3->PSC = 0;
+    TIM3->ARR = pwm_counts[rate] - 1;
+    TIM3->CCMR1 = (6u << TIM_CCMR1_OC1M_Pos) | TIM_CCMR1_OC1PE | (6u << TIM_CCMR1_OC2M_Pos) | TIM_CCMR1_OC2PE;
+    TIM3->CCR1 = TIM3->CCR2 = pwm_counts[rate] / 2;
+    TIM3->CCER = TIM_CCER_CC1E | TIM_CCER_CC2E;
+    TIM3->EGR = TIM_EGR_UG;
+    TIM3->SR = ~TIM_SR_UIF;
+    TIM3->DIER = TIM_DIER_UIE;
+    TIM3->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
+}
+
+void synth_set_jack(uint8_t rate, uint8_t level)
+{
+    if (rate > 2) rate = 0;
+    jack_gain = jack_gains[level > 2 ? 1 : level];
+    if (rate == jack_rate_set) return;
+    jack_rate_set = rate;
+    if (outputs & SYNTH_OUT_JACK) start_pwm(rate);
+    else jack_rate = rate;
 }
 
 static void pins(bool pwm)
@@ -268,18 +307,9 @@ void synth_set_outputs(uint8_t mask)
     if ((mask & SYNTH_OUT_JACK) && !(was & SYNTH_OUT_JACK)) {
         jring_tail = jring_head;
         __HAL_RCC_TIM3_CLK_ENABLE();
-        TIM3->CR1 = 0;
-        TIM3->PSC = 0;
-        TIM3->ARR = PWM_COUNTS - 1;
-        TIM3->CCMR1 = (6u << TIM_CCMR1_OC1M_Pos) | TIM_CCMR1_OC1PE | (6u << TIM_CCMR1_OC2M_Pos) | TIM_CCMR1_OC2PE;
-        TIM3->CCR1 = TIM3->CCR2 = PWM_COUNTS / 2;
-        TIM3->CCER = TIM_CCER_CC1E | TIM_CCER_CC2E;
-        TIM3->EGR = TIM_EGR_UG;
-        TIM3->SR = ~TIM_SR_UIF;
-        TIM3->DIER = TIM_DIER_UIE;
+        start_pwm(jack_rate);
         HAL_NVIC_SetPriority(TIM3_IRQn, PWM_PRIORITY, 0);
         HAL_NVIC_EnableIRQ(TIM3_IRQn);
-        TIM3->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
         pins(true);
     } else if (!(mask & SYNTH_OUT_JACK) && (was & SYNTH_OUT_JACK)) {
         pins(false);

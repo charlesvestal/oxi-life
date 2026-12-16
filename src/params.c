@@ -21,7 +21,8 @@ const page_t pages[] = {
     { "OUTPUT",  GROUP_CONFIG, { P_PORTS, P_CV_RANGE, P_GATE_LEVEL, P_CV_WORLD } },
     { "CLOCK",   GROUP_CONFIG, { P_CLOCK_SRC, P_CLOCK_IN, P_CLOCK_OUT, P_MIDI_CLOCK } },
     { "CONTROL", GROUP_CONFIG, { P_SIM_CC, P_CC_IN, P_CC_ECHO, P_NOTE_IN } },
-    { "SYSTEM",  GROUP_CONFIG, { P_SYS_CHANNEL, P_SYNTH, P_SAVE_SETTINGS, P_BOOTLOADER } },
+    { "AUDIO",   GROUP_CONFIG, { P_SYNTH, P_JACK_RATE, P_JACK_LEVEL, P_NONE } },
+    { "SYSTEM",  GROUP_CONFIG, { P_SYS_CHANNEL, P_SAVE_SETTINGS, P_BOOTLOADER, P_NONE } },
 };
 #define PAGE_COUNT ((int)(sizeof(pages) / sizeof(pages[0])))
 
@@ -82,6 +83,8 @@ static const param_info_t info[P_COUNT] = {
     [P_ECHO]          = { "ECHO",  0, 100, 15 },
     [P_ECHO_TIME]     = { "TIME",  0, SYNTH_ECHO_TIMES - 1, 2 },
     [P_SYNTH]         = { "SYNTH", 0, 3, 1 },
+    [P_JACK_RATE]     = { "CARRY", 0, 2, 0 },
+    [P_JACK_LEVEL]    = { "J LVL", 0, 2, 1 },
     [P_PORTS]         = { "MIDI",  0, PORTS_COUNT - 1, PORTS_BOTH },
     [P_CV_RANGE]      = { "CV",    0, CVR_COUNT - 1, CVR_0_5 },
     [P_GATE_LEVEL]    = { "GATE",  0, 1, 0 },
@@ -170,6 +173,8 @@ int param_get(const engine_t *e, param_t p, int v)
     case P_ECHO: return s->echo;
     case P_ECHO_TIME: return s->echo_time;
     case P_SYNTH: return c->synth;
+    case P_JACK_RATE: return c->jack_rate;
+    case P_JACK_LEVEL: return c->jack_level;
     case P_PORTS: return c->ports;
     case P_CV_RANGE: return c->cv_range;
     case P_GATE_LEVEL: return c->gate_10v;
@@ -233,6 +238,8 @@ void param_set(engine_t *e, param_t p, int v, int value)
     case P_ECHO: s->echo = u; break;
     case P_ECHO_TIME: s->echo_time = u; break;
     case P_SYNTH: c->synth = u; break;
+    case P_JACK_RATE: c->jack_rate = u; break;
+    case P_JACK_LEVEL: c->jack_level = u; break;
     case P_PORTS: engine_panic(e); c->ports = u; break;
     case P_CV_RANGE: c->cv_range = u; break;
     case P_GATE_LEVEL: c->gate_10v = u; break;
@@ -325,6 +332,16 @@ void param_format(const engine_t *e, param_t p, int v, char *buf, int n)
         snprintf(buf, (size_t)n, "%s", names[x & 3]);
         return;
     }
+    case P_JACK_RATE: {
+        static const char *const names[3] = { "48K", "96K", "192K" };
+        snprintf(buf, (size_t)n, "%s", names[x % 3]);
+        return;
+    }
+    case P_JACK_LEVEL: {
+        static const char *const names[3] = { "1X", "1.6X", "2.5X" };
+        snprintf(buf, (size_t)n, "%s", names[x % 3]);
+        return;
+    }
     case P_MIDI_CLOCK:
     case P_SIM_CC:
     case P_CC_ECHO:
@@ -393,6 +410,8 @@ void param_detail(const engine_t *e, param_t p, int v, char *buf, int n)
         return;
     }
     case P_SPACE: snprintf(buf, (size_t)n, "reverb length"); return;
+    case P_JACK_RATE: snprintf(buf, (size_t)n, "jack PWM carrier"); return;
+    case P_JACK_LEVEL: snprintf(buf, (size_t)n, x == 2 ? "loud, limits peaks" : "jack audio level"); return;
     case P_ECHO_TIME: snprintf(buf, (size_t)n, "synced to tempo"); return;
     case P_BOOTLOADER: snprintf(buf, (size_t)n, "firmware update"); return;
     default: return;
