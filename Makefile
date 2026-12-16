@@ -13,7 +13,11 @@ test:
 upload: all
 	cmake --build $(BUILD_DIR) --target oxi_life-upload
 
+# restart a running Oxi Life into the bootloader over USB, then upload
+flash: all
+	sh tools/flash.sh
+
 clean:
 	rm -rf $(BUILD_DIR)
 
-.PHONY: all test upload clean
+.PHONY: all test upload flash clean

@@ -4,6 +4,7 @@
    engine, send what it played, redraw. */
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "clock.h"
 #include "controls.h"
@@ -30,11 +31,32 @@ static engine_t eng;
 static transport_t tr;
 static ui_t ui;
 
+/* The SDK debug tool's "restart into the bootloader" (oxi_one_debug.py
+   bootloader), answered even without the debugger built in, so a new build
+   can be installed without holding Mute. Only from USB: whoever can send it
+   could install firmware anyway. */
+static const uint8_t bootloader_sysex[] = { 0xF0, 0x00, 0x21, 0x5B, 0x00, 0x01, 0x7D, 0x04, 0xF7 };
+
+static void enter_bootloader(void)
+{
+    engine_stop(&eng);
+    engine_panic(&eng);
+    output_panic();
+    system_delay_ms(100);   /* let the note-offs leave */
+    system_enter_bootloader();
+}
+
 static void read_midi(uint32_t now_us)
 {
     midi_msg_t m;
     while (midi_read(&m)) {
         uint8_t status = m.data[0];
+        if (status == 0xF0) {
+            if (m.port == MIDI_USB && m.len == sizeof(bootloader_sysex) &&
+                memcmp(m.data, bootloader_sysex, sizeof(bootloader_sysex)) == 0)
+                enter_bootloader();
+            continue;
+        }
         if (status >= 0xF8) {
             transport_midi(&tr, status, now_us);
             continue;
