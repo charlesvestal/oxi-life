@@ -191,6 +191,7 @@ size_t record_encode_settings(const life_settings_t *c, uint8_t *buf)
     put8(&w, c->synth);
     put8(&w, c->jack_rate);
     put8(&w, c->jack_level);
+    put8(&w, c->jack_mode);
     return finish(&w);
 }
 
@@ -222,6 +223,7 @@ bool record_decode_settings(const uint8_t *buf, size_t len, life_settings_t *out
         c.jack_rate = get8(&r);
         c.jack_level = get8(&r);
     }
+    if (buf[4] >= 4) c.jack_mode = get8(&r);
     if (!r.ok) return false;
     *out = c;
     return true;

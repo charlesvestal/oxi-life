@@ -41,7 +41,7 @@ void synth_set_bpm(int bpm);
 void synth_set_outputs(uint8_t mask);
 /* The jack's PWM carrier (0 48, 1 82, 2 96, 3 164, 4 192 kHz) and level (0 1x,
    1 1.6x, 2 2.5x). */
-void synth_set_jack(uint8_t rate, uint8_t level);
+void synth_set_jack(uint8_t rate, uint8_t level, bool balanced);
 
 /* The synth is rendering: the computer records, or the jack plays. */
 bool synth_streaming(void);

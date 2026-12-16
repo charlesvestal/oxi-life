@@ -154,6 +154,7 @@ static uint32_t next_frame(void)
 static const uint16_t pwm_counts[JACK_RATES] = { 1750, 1024, 875, 512, 437 };   /* 48 82 96 164 192 kHz */
 static const float jack_gains[3] = { 1.0f, 1.6f, 2.5f };
 static volatile uint8_t jack_rate, jack_rate_set = 0xFF;
+static volatile bool jack_bal, jack_bal_set;
 static volatile float jack_gain = 1.6f;
 #define JACK_KNEE     0.85f   /* linear below this, limited smoothly above */
 #define SLACK_FRAMES  16u
@@ -235,11 +236,19 @@ void TIM4_IRQHandler(void)
 
 static uint32_t frame_acc;   /* timer counts since the last frame */
 
-/* Every PWM period: a new frame once 1750 counts have passed, held in between. */
+/* Every PWM update: a new frame once 1750 counts have passed, held in between.
+
+   Balanced mono counts up and down (centre-aligned), so each pulse is
+   centred on the same moment on both pins: the tip's pulse is as wide as the
+   signal says, the ring's as wide as its mirror. With no signal the two pins
+   carry the same waveform, which a balanced input cancels, carrier and all;
+   the difference between them is the audio, twice as large. Centre-aligned
+   counting updates twice a period, every ARR counts. */
 void TIM3_IRQHandler(void)
 {
     TIM3->SR = ~TIM_SR_UIF;
-    uint32_t counts = TIM3->ARR + 1;   /* the period that just ended */
+    uint32_t top = jack_bal ? pwm_counts[jack_rate] / 2 : pwm_counts[jack_rate];
+    uint32_t counts = jack_bal ? top : TIM3->ARR + 1;
     frame_acc += counts;
     if (frame_acc >= FRAME_COUNTS) {
         frame_acc -= FRAME_COUNTS;
@@ -250,37 +259,47 @@ void TIM3_IRQHandler(void)
             f = jring[tail & (RING_FRAMES - 1)];
             jring_tail = tail + 1;
         }
-        uint32_t top = pwm_counts[jack_rate];
         int32_t l = (int16_t)(f & 0xFFFF), r = (int16_t)(f >> 16);
-        TIM3->CCR2 = (uint32_t)((l + 32768) * (int32_t)top) >> 16;   /* PC7, the tip */
-        TIM3->CCR1 = (uint32_t)((r + 32768) * (int32_t)top) >> 16;   /* PC6, the ring */
+        if (jack_bal) {
+            int32_t m = (l + r) / 2;
+            uint32_t d = (uint32_t)((m + 32768) * (int32_t)top) >> 16;
+            TIM3->CCR2 = d;          /* PC7, the tip: hot */
+            TIM3->CCR1 = top - d;    /* PC6, the ring: cold, the mirror */
+        } else {
+            TIM3->CCR2 = (uint32_t)((l + 32768) * (int32_t)top) >> 16;   /* PC7, the tip */
+            TIM3->CCR1 = (uint32_t)((r + 32768) * (int32_t)top) >> 16;   /* PC6, the ring */
+        }
     }
-    /* 192 kHz: periods of 437 and 438 in turn, 437.5 on average */
-    if (jack_rate == JACK_RATES - 1) TIM3->ARR = (TIM3->ARR == 436u) ? 437u : 436u;
+    /* 192 kHz edge-aligned: periods of 437 and 438 in turn, 437.5 on average */
+    if (!jack_bal && jack_rate == JACK_RATES - 1) TIM3->ARR = (TIM3->ARR == 436u) ? 437u : 436u;
 }
 
 static void start_pwm(uint8_t rate)
 {
     TIM3->CR1 = 0;
     jack_rate = rate;
-    frame_acc = FRAME_COUNTS;   /* the first period takes a frame */
+    jack_bal = jack_bal_set;
+    frame_acc = FRAME_COUNTS;   /* the first update takes a frame */
     TIM3->PSC = 0;
-    TIM3->ARR = pwm_counts[rate] - 1;
+    TIM3->CNT = 0;
+    /* centre-aligned: up ARR counts and down ARR counts, a period of 2 x ARR */
+    TIM3->ARR = jack_bal ? pwm_counts[rate] / 2 : pwm_counts[rate] - 1u;
     TIM3->CCMR1 = (6u << TIM_CCMR1_OC1M_Pos) | TIM_CCMR1_OC1PE | (6u << TIM_CCMR1_OC2M_Pos) | TIM_CCMR1_OC2PE;
-    TIM3->CCR1 = TIM3->CCR2 = pwm_counts[rate] / 2;
+    TIM3->CCR1 = TIM3->CCR2 = TIM3->ARR / 2;
     TIM3->CCER = TIM_CCER_CC1E | TIM_CCER_CC2E;
     TIM3->EGR = TIM_EGR_UG;
     TIM3->SR = ~TIM_SR_UIF;
     TIM3->DIER = TIM_DIER_UIE;
-    TIM3->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
+    TIM3->CR1 = TIM_CR1_ARPE | (jack_bal ? TIM_CR1_CMS_0 : 0) | TIM_CR1_CEN;
 }
 
-void synth_set_jack(uint8_t rate, uint8_t level)
+void synth_set_jack(uint8_t rate, uint8_t level, bool balanced)
 {
-    if (rate >= JACK_RATES) rate = 1;
+    if (rate >= JACK_RATES) rate = 0;
     jack_gain = jack_gains[level > 2 ? 1 : level];
-    if (rate == jack_rate_set) return;
+    if (rate == jack_rate_set && balanced == jack_bal_set) return;
     jack_rate_set = rate;
+    jack_bal_set = balanced;
     if (outputs & SYNTH_OUT_JACK) start_pwm(rate);
     else jack_rate = rate;
 }

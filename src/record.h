@@ -13,7 +13,7 @@
 
 #include "engine.h"
 
-#define RECORD_VERSION   3   /* 2 added the synth, 3 the jack settings; older ones still read */
+#define RECORD_VERSION   4   /* 2 added the synth, 3 and 4 the jack settings; older ones still read */
 #define RECORD_SCENE     1
 #define RECORD_SETTINGS  2
 #define RECORD_HEADER    8

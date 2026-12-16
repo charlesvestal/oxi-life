@@ -87,7 +87,7 @@ void engine_default_settings(life_settings_t *c)
     c->keys_vel = 100;
     c->sys_channel = 16;
     c->synth = 1;
-    c->jack_rate = 1;   /* 82 kHz: not a multiple of 48 kHz */
+    c->jack_rate = 0;   /* 48 kHz: the jack's output stage blurs faster carriers */
     c->jack_level = 1;
 }
 
@@ -155,7 +155,8 @@ void engine_clamp_settings(life_settings_t *c)
     if (c->keys_vel < 1 || c->keys_vel > 127) c->keys_vel = 100;
     if (c->sys_channel < 1 || c->sys_channel > 16) c->sys_channel = 16;
     if (c->synth > 3) c->synth = 1;
-    if (c->jack_rate > 4) c->jack_rate = 1;
+    if (c->jack_rate > 4) c->jack_rate = 0;
+    c->jack_mode = c->jack_mode ? 1 : 0;
     if (c->jack_level > 2) c->jack_level = 1;
 }
 

@@ -60,6 +60,7 @@ typedef struct {
     uint8_t synth;          /* where the synth plays: 0 off, 1 USB, 2 the clock-out jack, 3 both */
     uint8_t jack_rate;      /* the jack's PWM carrier: 48, 82, 96, 164, 192 kHz */
     uint8_t jack_level;     /* the jack's level: 0 1x, 1 1.6x, 2 2.5x */
+    uint8_t jack_mode;      /* 0 stereo (tip left, ring right), 1 balanced mono */
 } life_settings_t;
 
 /* Everything a scene saves. */
