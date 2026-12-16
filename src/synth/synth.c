@@ -143,13 +143,15 @@ static uint32_t next_frame(void)
    sizes to the drift; with USB alone, the render tops the USB ring up to the
    computer's clock. */
 
-/* The jack: PWM at 48, 96 or 192 kHz, holding each 48 kHz frame for one, two
-   or four periods. The faster carriers have fewer steps (1750, 875, 437.5)
-   but sit further from the input's own sample rate. 192 kHz alternates
-   periods of 437 and 438 counts, exactly 192 kHz on average. */
+/* The jack: PWM at one of five carriers. A new 48 kHz frame goes out every
+   1750 timer counts (84 MHz / 48 kHz), whatever the carrier, so frames stay
+   at exactly 48 kHz. Carriers that are multiples of 48 kHz alias onto the
+   input's own sample rate; 82 and 164 kHz are not. Faster carriers have
+   fewer steps. */
 #define PWM_PRIORITY  3       /* short, and its timing is the sound */
-static const uint16_t pwm_counts[3] = { 1750, 875, 437 };
-static const uint8_t pwm_hold[3] = { 1, 2, 4 };
+#define FRAME_COUNTS  1750u
+#define JACK_RATES    5
+static const uint16_t pwm_counts[JACK_RATES] = { 1750, 1024, 875, 512, 437 };   /* 48 82 96 164 192 kHz */
 static const float jack_gains[3] = { 1.0f, 1.6f, 2.5f };
 static volatile uint8_t jack_rate, jack_rate_set = 0xFF;
 static volatile float jack_gain = 1.6f;
@@ -231,16 +233,16 @@ void TIM4_IRQHandler(void)
     }
 }
 
-static uint32_t hold_left;
-static int32_t jack_l, jack_r;
+static uint32_t frame_acc;   /* timer counts since the last frame */
 
-/* Every PWM period: a new frame every pwm_hold periods, held in between. */
+/* Every PWM period: a new frame once 1750 counts have passed, held in between. */
 void TIM3_IRQHandler(void)
 {
     TIM3->SR = ~TIM_SR_UIF;
-    uint32_t counts = pwm_counts[jack_rate];
-    if (hold_left == 0) {
-        hold_left = pwm_hold[jack_rate];
+    uint32_t counts = TIM3->ARR + 1;   /* the period that just ended */
+    frame_acc += counts;
+    if (frame_acc >= FRAME_COUNTS) {
+        frame_acc -= FRAME_COUNTS;
         uint32_t f = 0;   /* silence: the midpoint */
         uint32_t tail = jring_tail;
         if (jring_head != tail) {
@@ -248,20 +250,20 @@ void TIM3_IRQHandler(void)
             f = jring[tail & (RING_FRAMES - 1)];
             jring_tail = tail + 1;
         }
-        jack_l = (int16_t)(f & 0xFFFF);
-        jack_r = (int16_t)(f >> 16);
-        TIM3->CCR2 = (uint32_t)((jack_l + 32768) * (int32_t)counts) >> 16;   /* PC7, the tip */
-        TIM3->CCR1 = (uint32_t)((jack_r + 32768) * (int32_t)counts) >> 16;   /* PC6, the ring */
+        uint32_t top = pwm_counts[jack_rate];
+        int32_t l = (int16_t)(f & 0xFFFF), r = (int16_t)(f >> 16);
+        TIM3->CCR2 = (uint32_t)((l + 32768) * (int32_t)top) >> 16;   /* PC7, the tip */
+        TIM3->CCR1 = (uint32_t)((r + 32768) * (int32_t)top) >> 16;   /* PC6, the ring */
     }
-    --hold_left;
-    if (jack_rate == 2) TIM3->ARR = (TIM3->ARR == counts - 1) ? counts : counts - 1;   /* 437.5 */
+    /* 192 kHz: periods of 437 and 438 in turn, 437.5 on average */
+    if (jack_rate == JACK_RATES - 1) TIM3->ARR = (TIM3->ARR == 436u) ? 437u : 436u;
 }
 
 static void start_pwm(uint8_t rate)
 {
     TIM3->CR1 = 0;
     jack_rate = rate;
-    hold_left = 0;
+    frame_acc = FRAME_COUNTS;   /* the first period takes a frame */
     TIM3->PSC = 0;
     TIM3->ARR = pwm_counts[rate] - 1;
     TIM3->CCMR1 = (6u << TIM_CCMR1_OC1M_Pos) | TIM_CCMR1_OC1PE | (6u << TIM_CCMR1_OC2M_Pos) | TIM_CCMR1_OC2PE;
@@ -275,7 +277,7 @@ static void start_pwm(uint8_t rate)
 
 void synth_set_jack(uint8_t rate, uint8_t level)
 {
-    if (rate > 2) rate = 0;
+    if (rate >= JACK_RATES) rate = 1;
     jack_gain = jack_gains[level > 2 ? 1 : level];
     if (rate == jack_rate_set) return;
     jack_rate_set = rate;

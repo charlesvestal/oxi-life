@@ -83,7 +83,7 @@ static const param_info_t info[P_COUNT] = {
     [P_ECHO]          = { "ECHO",  0, 100, 15 },
     [P_ECHO_TIME]     = { "TIME",  0, SYNTH_ECHO_TIMES - 1, 2 },
     [P_SYNTH]         = { "SYNTH", 0, 3, 1 },
-    [P_JACK_RATE]     = { "CARRY", 0, 2, 0 },
+    [P_JACK_RATE]     = { "CARRY", 0, 4, 1 },
     [P_JACK_LEVEL]    = { "J LVL", 0, 2, 1 },
     [P_PORTS]         = { "MIDI",  0, PORTS_COUNT - 1, PORTS_BOTH },
     [P_CV_RANGE]      = { "CV",    0, CVR_COUNT - 1, CVR_0_5 },
@@ -333,8 +333,8 @@ void param_format(const engine_t *e, param_t p, int v, char *buf, int n)
         return;
     }
     case P_JACK_RATE: {
-        static const char *const names[3] = { "48K", "96K", "192K" };
-        snprintf(buf, (size_t)n, "%s", names[x % 3]);
+        static const char *const names[5] = { "48K", "82K", "96K", "164K", "192K" };
+        snprintf(buf, (size_t)n, "%s", names[x % 5]);
         return;
     }
     case P_JACK_LEVEL: {

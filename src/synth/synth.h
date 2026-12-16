@@ -39,7 +39,7 @@ void synth_set_bpm(int bpm);
 #define SYNTH_OUT_USB  1
 #define SYNTH_OUT_JACK 2
 void synth_set_outputs(uint8_t mask);
-/* The jack's PWM carrier (0 48 kHz, 1 96 kHz, 2 192 kHz) and level (0 1x,
+/* The jack's PWM carrier (0 48, 1 82, 2 96, 3 164, 4 192 kHz) and level (0 1x,
    1 1.6x, 2 2.5x). */
 void synth_set_jack(uint8_t rate, uint8_t level);
 
