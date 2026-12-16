@@ -26,6 +26,7 @@ oxi_one_add_firmware(oxi_life
     src/synth/pk.c
     src/synth/synth.c
     src/synth/usb_audio.c
+    src/synth/cv_audio.c
     ${OXI_ONE_TINYUSB_DIR}/class/audio/audio_device.c
     USB_NAME "Oxi Life"
 )

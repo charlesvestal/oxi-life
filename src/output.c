@@ -157,7 +157,7 @@ static void cv_note_on(int v, int note, int vel)
     if (!cv_on) return;
 
     cv_set_mv(v, cv_note_mv(lowest_held(v), eng->cfg.cv_range == CVR_M3_5));
-    if (!eng->cfg.cv_world) cv_set_mv(v + 4, cv_level_mv(vel, 127));
+    if (!eng->cfg.cv_world && !synth_on_cv()) cv_set_mv(v + 4, cv_level_mv(vel, 127));
 
     /* Every new note gets a fresh gate, so envelopes downstream retrigger: a
        note over a held gate, or one right after a gate fell (a note at 100%
@@ -238,7 +238,7 @@ static void sink_cc(void *ctx, int ch, int cc, int value)
 static void sink_world(void *ctx, const life_stats_t *st)
 {
     (void)ctx;
-    if (!cv_on || !eng->cfg.cv_world) return;
+    if (!cv_on || !eng->cfg.cv_world || synth_on_cv()) return;
     cv_set_mv(4, cv_level_mv(st->alive, LIFE_CELLS));
     cv_set_mv(5, cv_level_mv(st->births + st->deaths, 64));
     cv_set_mv(6, cv_level_mv(st->births, 64));
@@ -313,8 +313,11 @@ static void sync_synth(const transport_t *t)
         synth_panic();
     }
     synth_on_applied = eng->cfg.synth;
+    bool was_cv = synth_on_cv();
     synth_set_jack(eng->cfg.jack_rate, eng->cfg.jack_level, eng->cfg.jack_mode);
     synth_set_outputs(eng->cfg.synth);
+    if (was_cv && !synth_on_cv() && cv_on)
+        for (int ch = 4; ch < 8; ++ch) cv_set_mv(ch, 0);   /* CV 5-8 are the SDK's again */
 
     for (int v = 0; v < LIFE_VOICES; ++v) {
         voice_sound_t *a = &applied[v];
@@ -389,8 +392,8 @@ static void update_midi_clock(const transport_t *t, bool restarted)
 
 static void update_jack_clock(const transport_t *t, bool restarted, uint32_t now)
 {
-    if (eng->cfg.synth & SYNTH_OUT_JACK) {
-        jack_high = false;   /* the jack carries the synth: no clock */
+    if ((eng->cfg.synth & SYNTH_OUT_JACK) && eng->cfg.jack_mode != 2) {
+        jack_high = false;   /* the clock jack carries the synth: no clock */
         return;
     }
     start_stop_out(t->running);
@@ -431,7 +434,7 @@ void output_update(const transport_t *t, uint32_t now)
         gate_10v_now = eng->cfg.gate_10v;
         gates_10v(gate_10v_now);
     }
-    if (cv_on && cv_world_now != eng->cfg.cv_world) {
+    if (cv_on && cv_world_now != eng->cfg.cv_world && !synth_on_cv()) {
         cv_world_now = eng->cfg.cv_world;
         for (int ch = 4; ch < 8; ++ch) cv_set_mv(ch, 0);
     }

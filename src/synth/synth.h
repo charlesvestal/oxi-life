@@ -34,14 +34,17 @@ void synth_set_level(int timbre, int percent);
 void synth_set_fx(int reverb, int space, int echo, int echo_time);
 void synth_set_bpm(int bpm);
 
-/* Where the synth plays: USB audio, the clock-out jack (PWM, tip left, ring
-   right; it stops carrying clock), or both. 0 is off. */
+/* Where the synth plays: USB audio, the "jack" (the clock-out jack as PWM,
+   which then stops carrying clock, or CV 5, by synth_set_jack's mode), or
+   both. 0 is off. */
 #define SYNTH_OUT_USB  1
 #define SYNTH_OUT_JACK 2
 void synth_set_outputs(uint8_t mask);
 /* The jack's PWM carrier (0 48, 1 82, 2 96, 3 164, 4 192 kHz) and level (0 1x,
    1 1.6x, 2 2.5x). */
-void synth_set_jack(uint8_t rate, uint8_t level, bool balanced);
+void synth_set_jack(uint8_t rate, uint8_t level, uint8_t mode);   /* mode: 0 stereo, 1 balanced, 2 CV 5 */
+/* The synth is playing on CV 5: CV 5-8 must be left alone (cv_audio.c). */
+bool synth_on_cv(void);
 
 /* The synth is rendering: the computer records, or the jack plays. */
 bool synth_streaming(void);

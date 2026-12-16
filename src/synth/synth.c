@@ -3,6 +3,7 @@
 #include "board.h"
 #include "pk.h"
 #include "system.h"
+#include "cv_audio.h"
 #include "usb_audio.h"
 
 #define OUT_RATE      48000u
@@ -155,6 +156,9 @@ static const uint16_t pwm_counts[JACK_RATES] = { 1750, 1024, 875, 512, 437 };   
 static const float jack_gains[3] = { 1.0f, 1.6f, 2.5f };
 static volatile uint8_t jack_rate, jack_rate_set = 0xFF;
 static volatile bool jack_bal, jack_bal_set;
+static uint8_t jack_mode_set;
+enum { JACK_NONE, JACK_PWM, JACK_CV };
+static uint8_t jack_now = JACK_NONE;
 static volatile float jack_gain = 1.6f;
 #define JACK_KNEE     0.85f   /* linear below this, limited smoothly above */
 #define SLACK_FRAMES  16u
@@ -293,15 +297,15 @@ static void start_pwm(uint8_t rate)
     TIM3->CR1 = TIM_CR1_ARPE | (jack_bal ? TIM_CR1_CMS_0 : 0) | TIM_CR1_CEN;
 }
 
-void synth_set_jack(uint8_t rate, uint8_t level, bool balanced)
+/* The jack's frames for CV 5: four of them a sample, from its interrupt. */
+static uint32_t take_frame(void)
 {
-    if (rate >= JACK_RATES) rate = 0;
-    jack_gain = jack_gains[level > 2 ? 1 : level];
-    if (rate == jack_rate_set && balanced == jack_bal_set) return;
-    jack_rate_set = rate;
-    jack_bal_set = balanced;
-    if (outputs & SYNTH_OUT_JACK) start_pwm(rate);
-    else jack_rate = rate;
+    uint32_t tail = jring_tail;
+    if (jring_head == tail) return 0;
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    uint32_t f = jring[tail & (RING_FRAMES - 1)];
+    jring_tail = tail + 1;
+    return f;
 }
 
 static void pins(bool pwm)
@@ -321,24 +325,60 @@ static void pins(bool pwm)
     HAL_GPIO_Init(GPIOC, &gpio);
 }
 
+static void pwm_on(void)
+{
+    jring_tail = jring_head;
+    __HAL_RCC_TIM3_CLK_ENABLE();
+    start_pwm(jack_rate_set);
+    HAL_NVIC_SetPriority(TIM3_IRQn, PWM_PRIORITY, 0);
+    HAL_NVIC_EnableIRQ(TIM3_IRQn);
+    pins(true);
+}
+
+static void pwm_off(void)
+{
+    pins(false);
+    HAL_NVIC_DisableIRQ(TIM3_IRQn);
+    TIM3->CR1 = 0;
+}
+
+/* Bring the jack to what the settings ask for. */
+static void jack_apply(void)
+{
+    uint8_t want = !(outputs & SYNTH_OUT_JACK) ? JACK_NONE : jack_mode_set == 2 ? JACK_CV : JACK_PWM;
+    if (want == jack_now) {
+        if (want == JACK_PWM && (jack_rate != jack_rate_set || jack_bal != jack_bal_set)) start_pwm(jack_rate_set);
+        return;
+    }
+    if (jack_now == JACK_PWM) pwm_off();
+    if (jack_now == JACK_CV) cv_audio_stop();
+    jack_now = JACK_NONE;
+    if (want == JACK_PWM) {
+        pwm_on();
+        jack_now = JACK_PWM;
+    } else if (want == JACK_CV) {
+        jring_tail = jring_head;
+        if (cv_audio_start(take_frame)) jack_now = JACK_CV;
+    }
+}
+
+void synth_set_jack(uint8_t rate, uint8_t level, uint8_t mode)
+{
+    if (rate >= JACK_RATES) rate = 0;
+    jack_gain = jack_gains[level > 2 ? 1 : level];
+    jack_rate_set = rate;
+    jack_bal_set = mode == 1;
+    jack_mode_set = mode > 2 ? 0 : mode;
+    jack_apply();
+}
+
 void synth_set_outputs(uint8_t mask)
 {
-    uint8_t was = outputs;
-    if (mask == was) return;
-    if ((mask & SYNTH_OUT_JACK) && !(was & SYNTH_OUT_JACK)) {
-        jring_tail = jring_head;
-        __HAL_RCC_TIM3_CLK_ENABLE();
-        start_pwm(jack_rate);
-        HAL_NVIC_SetPriority(TIM3_IRQn, PWM_PRIORITY, 0);
-        HAL_NVIC_EnableIRQ(TIM3_IRQn);
-        pins(true);
-    } else if (!(mask & SYNTH_OUT_JACK) && (was & SYNTH_OUT_JACK)) {
-        pins(false);
-        HAL_NVIC_DisableIRQ(TIM3_IRQn);
-        TIM3->CR1 = 0;
-    }
     outputs = mask;
+    jack_apply();
 }
+
+bool synth_on_cv(void) { return jack_now == JACK_CV; }
 
 /* USB interrupt, every millisecond while the computer records: hand over a
    millisecond of frames, 48 normally, one more or less when the ring drifts

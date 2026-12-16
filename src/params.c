@@ -84,7 +84,7 @@ static const param_info_t info[P_COUNT] = {
     [P_ECHO_TIME]     = { "TIME",  0, SYNTH_ECHO_TIMES - 1, 2 },
     [P_SYNTH]         = { "SYNTH", 0, 3, 1 },
     [P_JACK_RATE]     = { "CARRY", 0, 4, 0 },
-    [P_JACK_MODE]     = { "MODE",  0, 1, 0 },
+    [P_JACK_MODE]     = { "MODE",  0, 2, 0 },
     [P_JACK_LEVEL]    = { "J LVL", 0, 2, 1 },
     [P_PORTS]         = { "MIDI",  0, PORTS_COUNT - 1, PORTS_BOTH },
     [P_CV_RANGE]      = { "CV",    0, CVR_COUNT - 1, CVR_0_5 },
@@ -345,7 +345,11 @@ void param_format(const engine_t *e, param_t p, int v, char *buf, int n)
         snprintf(buf, (size_t)n, "%s", names[x % 3]);
         return;
     }
-    case P_JACK_MODE: snprintf(buf, (size_t)n, "%s", x ? "BAL" : "STEREO"); return;
+    case P_JACK_MODE: {
+        static const char *const names[3] = { "STEREO", "BAL", "CV5" };
+        snprintf(buf, (size_t)n, "%s", names[x % 3]);
+        return;
+    }
     case P_MIDI_CLOCK:
     case P_SIM_CC:
     case P_CC_ECHO:
@@ -415,7 +419,12 @@ void param_detail(const engine_t *e, param_t p, int v, char *buf, int n)
     }
     case P_SPACE: snprintf(buf, (size_t)n, "reverb length"); return;
     case P_JACK_RATE: snprintf(buf, (size_t)n, "jack PWM carrier"); return;
-    case P_JACK_MODE: snprintf(buf, (size_t)n, x ? "mono, balanced input" : "tip left, ring right"); return;
+    case P_JACK_MODE: {
+        static const char *const d[3] = { "clock jack: tip L ring R", "clock jack, balanced mono",
+                                          "CV 5, mono, 12 kHz" };
+        snprintf(buf, (size_t)n, "%s", d[x % 3]);
+        return;
+    }
     case P_JACK_LEVEL: snprintf(buf, (size_t)n, x == 2 ? "loud, limits peaks" : "jack audio level"); return;
     case P_ECHO_TIME: snprintf(buf, (size_t)n, "synced to tempo"); return;
     case P_BOOTLOADER: snprintf(buf, (size_t)n, "firmware update"); return;
