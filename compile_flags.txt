@@ -1,0 +1,5 @@
+-std=c11
+-Isrc
+-Iexternal/plinky-life/src
+-I../oxi-one-sdk/bsp/include
+-I../oxi-one-sdk/examples/common

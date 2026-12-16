@@ -1,0 +1,3 @@
+[submodule "external/plinky-life"]
+	path = external/plinky-life
+	url = https://github.com/charlesvestal/plinky-life.git
