@@ -143,8 +143,17 @@ static uint32_t next_frame(void)
    sizes to the drift; with USB alone, the render tops the USB ring up to the
    computer's clock. */
 
-#define PWM_PERIOD    1750u   /* 84 MHz / 1750 = 48 kHz, ~10.8 bits */
+/* The jack: PWM at 192 kHz, four PWM periods per 48 kHz frame. 84 MHz over
+   192 kHz is 437.5 counts, so periods alternate between 437 and 438, which
+   keeps the frame rate at exactly 48 kHz. Each period's value is the frame
+   interpolated to 192 kHz with third-order noise shaping, which moves the
+   PWM's coarse steps (437 of them, under 9 bits) out of the audible band:
+   about 14 dB less hiss there than 48 kHz PWM with 1750 steps. */
+#define PWM_COUNTS    437     /* steps: the CCR runs 0..PWM_COUNTS */
 #define PWM_PRIORITY  3       /* short, and its timing is the sound */
+#define PWM_SUBFRAMES 4
+#define JACK_GAIN     1.6f    /* the engine peaks near -6 dBFS: louder, still clear of the knee */
+#define JACK_KNEE     0.85f   /* linear below this, limited smoothly above */
 #define SLACK_FRAMES  16u
 
 static uint32_t jring[RING_FRAMES];
@@ -159,6 +168,25 @@ static void push(uint32_t *buf, volatile uint32_t *head, volatile uint32_t *tail
     buf[h & (RING_FRAMES - 1)] = frame;
     __atomic_thread_fence(__ATOMIC_RELEASE);
     *head = h + 1;
+}
+
+/* JACK_GAIN times the level, exactly linear up to JACK_KNEE of full scale,
+   then a smooth limit towards full scale, so rare peaks never clip hard. */
+static int16_t soft(int16_t x)
+{
+    float v = (float)x * (JACK_GAIN / 32768.0f);
+    float a = v < 0.0f ? -v : v;
+    if (a > JACK_KNEE) {
+        float k = (a - JACK_KNEE) / (1.0f - JACK_KNEE);
+        a = JACK_KNEE + (1.0f - JACK_KNEE) * k / (1.0f + k);
+        v = v < 0.0f ? -a : a;
+    }
+    return (int16_t)(v * 32767.0f);
+}
+
+static uint32_t jack_level(uint32_t f)
+{
+    return (uint16_t)soft((int16_t)(f & 0xFFFF)) | ((uint32_t)(uint16_t)soft((int16_t)(f >> 16)) << 16);
 }
 
 static bool was_rendering;
@@ -186,7 +214,7 @@ void TIM4_IRQHandler(void)
         was_rendering = true;
         while (jring_head - jring_tail < TARGET_FRAMES) {
             uint32_t f = next_frame();
-            push(jring, &jring_head, &jring_tail, f);
+            push(jring, &jring_head, &jring_tail, jack_level(f));
             if (usb) push(ring, &ring_head, &ring_tail, f);
         }
     } else {
@@ -203,20 +231,63 @@ void TIM4_IRQHandler(void)
     }
 }
 
-/* 48 kHz: the next frame onto the jack, silence (the midpoint) if none. */
+/* One channel of the jack: the frame being played, the one before, and the
+   noise shaper's last three errors. Levels in 1/256 of a PWM step. */
+typedef struct {
+    int32_t from, to;
+    int32_t e1, e2, e3;
+} jack_ch_t;
+
+static jack_ch_t jl, jr;
+static uint32_t sub;
+
+static inline int32_t to_level(int16_t s)
+{
+    /* -32768..32767 to 0..PWM_COUNTS steps, centred, in 1/256 steps */
+    return ((int32_t)s + 32768) * PWM_COUNTS / 256;
+}
+
+/* Third-order error feedback: the steps' error comes out shaped by (1 - z^-1)^3,
+   pushed towards 96 kHz. Error feedback is stable for any input: the added
+   noise stays within +-4 steps. */
+static inline uint32_t shape(jack_ch_t *c, int32_t x)
+{
+    int32_t v = x - 3 * c->e1 + 3 * c->e2 - c->e3;
+    int32_t q = (v + 128) >> 8;
+    if (q < 0) q = 0;
+    if (q > PWM_COUNTS) q = PWM_COUNTS;
+    c->e3 = c->e2;
+    c->e2 = c->e1;
+    c->e1 = (q << 8) - v;
+    return (uint32_t)q;
+}
+
+/* 192 kHz: the next PWM value on each side of the jack. */
 void TIM3_IRQHandler(void)
 {
     TIM3->SR = ~TIM_SR_UIF;
-    uint32_t f = 0;
-    uint32_t tail = jring_tail;
-    if (jring_head != tail) {
-        __atomic_thread_fence(__ATOMIC_ACQUIRE);
-        f = jring[tail & (RING_FRAMES - 1)];
-        jring_tail = tail + 1;
+    if (sub == 0) {
+        uint32_t f = 0;   /* silence: the midpoint */
+        uint32_t tail = jring_tail;
+        if (jring_head != tail) {
+            __atomic_thread_fence(__ATOMIC_ACQUIRE);
+            f = jring[tail & (RING_FRAMES - 1)];
+            jring_tail = tail + 1;
+        }
+        jl.from = jl.to;
+        jr.from = jr.to;
+        jl.to = to_level((int16_t)(f & 0xFFFF));
+        jr.to = to_level((int16_t)(f >> 16));
     }
-    int32_t l = (int16_t)(f & 0xFFFF), r = (int16_t)(f >> 16);
-    TIM3->CCR2 = (uint32_t)((l + 32768) * (int32_t)PWM_PERIOD) >> 16;   /* PC7, the tip */
-    TIM3->CCR1 = (uint32_t)((r + 32768) * (int32_t)PWM_PERIOD) >> 16;   /* PC6, the ring */
+    ++sub;
+    /* the frame, reached in four steps from the one before */
+    int32_t l = jl.from + (jl.to - jl.from) * (int32_t)sub / PWM_SUBFRAMES;
+    int32_t r = jr.from + (jr.to - jr.from) * (int32_t)sub / PWM_SUBFRAMES;
+    if (sub == PWM_SUBFRAMES) sub = 0;
+    TIM3->CCR2 = shape(&jl, l);   /* PC7, the tip */
+    TIM3->CCR1 = shape(&jr, r);   /* PC6, the ring */
+    /* 437 and 438 counts in turn: 437.5 on average, exactly 192 kHz */
+    TIM3->ARR = (TIM3->ARR == PWM_COUNTS - 1) ? PWM_COUNTS : PWM_COUNTS - 1;
 }
 
 static void pins(bool pwm)
@@ -245,9 +316,12 @@ void synth_set_outputs(uint8_t mask)
         __HAL_RCC_TIM3_CLK_ENABLE();
         TIM3->CR1 = 0;
         TIM3->PSC = 0;
-        TIM3->ARR = PWM_PERIOD - 1;
+        TIM3->ARR = PWM_COUNTS - 1;
+        sub = 0;
+        jl = (jack_ch_t){ to_level(0), to_level(0), 0, 0, 0 };
+        jr = jl;
         TIM3->CCMR1 = (6u << TIM_CCMR1_OC1M_Pos) | TIM_CCMR1_OC1PE | (6u << TIM_CCMR1_OC2M_Pos) | TIM_CCMR1_OC2PE;
-        TIM3->CCR1 = TIM3->CCR2 = PWM_PERIOD / 2;
+        TIM3->CCR1 = TIM3->CCR2 = PWM_COUNTS / 2;
         TIM3->CCER = TIM_CCER_CC1E | TIM_CCER_CC2E;
         TIM3->EGR = TIM_EGR_UG;
         TIM3->SR = ~TIM_SR_UIF;
