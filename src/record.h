@@ -13,7 +13,7 @@
 
 #include "engine.h"
 
-#define RECORD_VERSION   1
+#define RECORD_VERSION   2   /* 2 added the synth; 1 still reads, with default sounds */
 #define RECORD_SCENE     1
 #define RECORD_SETTINGS  2
 #define RECORD_HEADER    8

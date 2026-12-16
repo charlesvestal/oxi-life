@@ -14,6 +14,7 @@ cc -std=c11 -O1 -Wall -Wextra -Werror \
     "$root/test/preview.c" "$root/src/engine.c" "$root/src/swing.c" \
     "$root/src/transport.c" "$root/src/params.c" "$root/src/gfx.c" \
     "$root/src/ui_input.c" "$root/src/ui_grid.c" "$root/src/ui_screen.c" \
+    -DPK_HOST "$root/src/synth/pk.c" \
     -o "$tmp/preview"
 "$tmp/preview" "$tmp/preview.ppm"
 sips -s format png "$tmp/preview.ppm" --out "$out" >/dev/null

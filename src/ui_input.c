@@ -130,7 +130,7 @@ static void push(ui_t *u, int enc, uint32_t now_ms)
         /* the Plinky's tap on the lit loop pad: arm, take a new loop, or cancel */
         engine_loop_tap(u->e);
     } else {
-        param_set(u->e, p, u->voice, param_default(p));
+        param_set(u->e, p, u->voice, param_reset_value(u->e, p, u->voice));
     }
     u->big_enc = (int8_t)enc;
     u->big_until = now_ms + BIG_VIEW_MS;

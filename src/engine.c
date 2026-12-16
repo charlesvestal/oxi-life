@@ -3,6 +3,8 @@
 #include <string.h>
 
 #include "swing.h"
+#include "synth/pk.h"
+#include "synth/synth.h"
 
 const life_rate_t life_rates[LIFE_NUM_RATES] = {
     { 8, 1 }, { 6, 1 }, { 4, 1 }, { 3, 1 }, { 2, 1 }, { 3, 2 },
@@ -37,11 +39,34 @@ void engine_default_scene(life_scene_t *s)
         s->accent[v] = 60;
         s->channel[v] = (uint8_t)(v + 1);
     }
+    static const uint8_t def_sound[LIFE_VOICES] = { 0, 1, 2, 3 };   /* Glass, Pluck, Pad, Bass */
+    static const uint8_t def_level[LIFE_VOICES] = { 80, 70, 55, 75 };
+    for (int v = 0; v < LIFE_VOICES; ++v) {
+        engine_pick_sound(s, v, def_sound[v]);
+        s->level[v] = def_level[v];
+    }
+    s->reverb = 25;
+    s->space = 50;
+    s->echo = 15;
+    s->echo_time = 2;   /* 8th */
     s->gen_rate = 8;   /* 1 bar */
     s->floor = 12;
     s->seed_amount = 10;
     s->stall = 4;
     s->bpm = 120;
+}
+
+void engine_pick_sound(life_scene_t *s, int v, int sound)
+{
+    static pk_preset_t p;   /* 1.6 KB: not on the stack */
+    if (sound < 0 || sound >= pk_nsounds()) sound = 0;
+    pk_sound(sound, &p);
+    s->sound[v] = (uint8_t)sound;
+    s->shape[v] = (int8_t)pk_knob_get(&p, PK_PWM);
+    s->attack[v] = (uint8_t)pk_knob_get(&p, PK_A);
+    s->decay[v] = (uint8_t)pk_knob_get(&p, PK_D);
+    s->sustain[v] = (uint8_t)pk_knob_get(&p, PK_S);
+    s->release[v] = (uint8_t)pk_knob_get(&p, PK_R);
 }
 
 void engine_default_settings(life_settings_t *c)
@@ -61,6 +86,7 @@ void engine_default_settings(life_settings_t *c)
     c->note_in = 1;
     c->keys_vel = 100;
     c->sys_channel = 16;
+    c->synth = 1;
 }
 
 static void clamp_scene(life_scene_t *s)
@@ -92,6 +118,19 @@ static void clamp_scene(life_scene_t *s)
     if (s->swing_pattern >= SWING_PATTERNS) s->swing_pattern = 0;
     if (s->loop_len >= LIFE_NUM_LOOPS) s->loop_len = 0;
     if (s->bpm < LIFE_BPM_MIN || s->bpm > LIFE_BPM_MAX) s->bpm = 120;
+    for (int v = 0; v < LIFE_VOICES; ++v) {
+        if (s->sound[v] >= pk_nsounds()) s->sound[v] = 0;
+        if (s->shape[v] < -100 || s->shape[v] > 100) s->shape[v] = 0;
+        if (s->attack[v] > 100) s->attack[v] = 0;
+        if (s->decay[v] > 100) s->decay[v] = 50;
+        if (s->sustain[v] > 100) s->sustain[v] = 50;
+        if (s->release[v] > 100) s->release[v] = 20;
+        if (s->level[v] > 100) s->level[v] = 70;
+    }
+    if (s->reverb > 100) s->reverb = 25;
+    if (s->space > 100) s->space = 50;
+    if (s->echo > 100) s->echo = 15;
+    if (s->echo_time >= SYNTH_ECHO_TIMES) s->echo_time = 2;
 }
 
 void engine_clamp_settings(life_settings_t *c)
@@ -113,6 +152,7 @@ void engine_clamp_settings(life_settings_t *c)
     c->note_in = c->note_in ? 1 : 0;
     if (c->keys_vel < 1 || c->keys_vel > 127) c->keys_vel = 100;
     if (c->sys_channel < 1 || c->sys_channel > 16) c->sys_channel = 16;
+    c->synth = c->synth ? 1 : 0;
 }
 
 /* --- runtime ------------------------------------------------------------ */

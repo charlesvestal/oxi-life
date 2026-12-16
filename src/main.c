@@ -14,6 +14,7 @@
 #include "midi.h"
 #include "output.h"
 #include "store.h"
+#include "synth/synth.h"
 #include "system.h"
 #include "transport.h"
 #include "ui.h"
@@ -60,6 +61,7 @@ int main(void)
     controls_init();
     leds_init();
     display_init();
+    synth_init();   /* before midi_init(), which starts USB: it adds the audio function */
     midi_init();
     clock_init();
     bool cv_ok = cv_init();

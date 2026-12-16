@@ -10,6 +10,7 @@
 #include "params.h"
 #include "record.h"
 #include "swing.h"
+#include "synth/pk.h"
 #include "transport.h"
 
 static int checks, failures;
@@ -383,6 +384,27 @@ static void test_records(void)
     memset(erased, 0xFF, sizeof(erased));
     CHECK(!record_decode_scene(erased, sizeof(erased), &back));
 
+    /* a version-1 scene (before the synth): its world and voices load, with
+       the default sounds. Rebuild one from a version-2 record. */
+    {
+        life_scene_t s1 = e.s, def, got;
+        engine_default_scene(&def);
+        size_t n2 = record_encode_scene(&s1, buf);
+        size_t synth_bytes = 7 * LIFE_VOICES + 4;
+        uint8_t old[RECORD_MAX];
+        size_t n1 = n2 - 4 - synth_bytes;   /* without the CRC and the synth's fields */
+        memcpy(old, buf, n1);
+        old[4] = 1;
+        old[6] = (uint8_t)(n1 - RECORD_HEADER);
+        old[7] = (uint8_t)((n1 - RECORD_HEADER) >> 8);
+        uint32_t crc = record_crc32(old, n1);
+        memcpy(old + n1, &crc, 4);   /* little-endian host */
+        CHECK(record_decode_scene(old, n1 + 4, &got));
+        CHECK(memcmp(&got.world, &s1.world, sizeof(got.world)) == 0);
+        CHECK(got.bpm == 173 && got.pitch[2] == -5);
+        CHECK(memcmp(got.sound, def.sound, sizeof(got.sound)) == 0 && got.reverb == def.reverb);
+    }
+
     life_settings_t c = e.cfg, c2;
     c.root = 5;
     c.cc_in = 70;
@@ -511,6 +533,12 @@ static void test_params(void)
         }
     }
     for (int g = 0; g < GROUP_COUNT; ++g) CHECK(pages_in_group(g) >= 3);
+    CHECK(param_max(P_SOUND) == pk_nsounds() - 1);
+    /* picking a sound brings its own envelope; a push on it returns there */
+    param_set(&e, P_SOUND, 2, 2);
+    int attack = param_get(&e, P_ATTACK, 2);
+    param_set(&e, P_ATTACK, 2, attack == 0 ? 50 : 0);
+    CHECK(param_reset_value(&e, P_ATTACK, 2) == attack);
 }
 
 int main(void)

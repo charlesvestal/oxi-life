@@ -19,11 +19,15 @@ typedef enum {
     P_RATE, P_PICK, P_ORDER, P_PITCH,
     P_LENGTH, P_ACCENT, P_CHANNEL, P_EVERY,
     P_CHANCE, P_RATCHET, P_TIE, P_KEYS_VEL,
+    P_SOUND, P_SHAPE, P_LEVEL,
+    P_ATTACK, P_DECAY, P_SUSTAIN, P_RELEASE,
+    /* the synth's effects, shared */
+    P_REVERB, P_SPACE, P_ECHO, P_ECHO_TIME,
     /* config */
     P_PORTS, P_CV_RANGE, P_GATE_LEVEL, P_CV_WORLD,
     P_CLOCK_SRC, P_CLOCK_IN, P_CLOCK_OUT, P_MIDI_CLOCK,
     P_SIM_CC, P_CC_IN, P_CC_ECHO, P_NOTE_IN,
-    P_SYS_CHANNEL, P_SAVE_SETTINGS, P_BOOTLOADER,
+    P_SYS_CHANNEL, P_SAVE_SETTINGS, P_BOOTLOADER, P_SYNTH,
     P_COUNT
 } param_t;
 
@@ -43,6 +47,9 @@ const char *param_label(param_t p);
 int param_min(param_t p);
 int param_max(param_t p);
 int param_default(param_t p);
+/* The value an encoder push returns to: for a voice's shape and envelope, its
+   sound's own value; otherwise param_default. */
+int param_reset_value(const engine_t *e, param_t p, int v);
 bool param_is_action(param_t p);     /* pushed, not turned */
 
 /* v is the voice for per-voice params. */

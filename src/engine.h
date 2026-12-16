@@ -57,6 +57,7 @@ typedef struct {
     uint8_t note_in;        /* played notes draw cells */
     uint8_t keys_vel;       /* keyboard velocity 1-127 */
     uint8_t sys_channel;    /* 1-16, for CCs in and out */
+    uint8_t synth;          /* the voices also play the synth (USB audio) */
 } life_settings_t;
 
 /* Everything a scene saves. */
@@ -84,7 +85,22 @@ typedef struct {
     uint8_t swing_pattern;
     uint8_t loop_len;               /* index into life_loop_lens, 0 = off */
     uint16_t bpm;
+    /* the synth: each voice's sound and its controls, then the shared effects */
+    uint8_t sound[LIFE_VOICES];     /* one of the factory sounds */
+    int8_t shape[LIFE_VOICES];      /* -100..100 */
+    uint8_t attack[LIFE_VOICES];    /* 0..100 */
+    uint8_t decay[LIFE_VOICES];
+    uint8_t sustain[LIFE_VOICES];
+    uint8_t release[LIFE_VOICES];
+    uint8_t level[LIFE_VOICES];
+    uint8_t reverb;                 /* 0..100 */
+    uint8_t space;
+    uint8_t echo;
+    uint8_t echo_time;              /* index into synth_echo_time_names */
 } life_scene_t;
+
+/* Set a voice's sound, and its shape and envelope to that sound's own values. */
+void engine_pick_sound(life_scene_t *s, int v, int sound);
 
 typedef struct {
     /* voice 0-3, or -1 for a keyboard note of no voice; channel 0-15 */

@@ -4,19 +4,24 @@
 #include <string.h>
 
 #include "swing.h"
+#include "synth/pk.h"
+#include "synth/synth.h"
 #include "transport.h"
 
 const page_t pages[] = {
     { "HOME",    GROUP_GLOBAL, { P_TEMPO, P_SWING, P_SCALE, P_ROOT } },
     { "WORLD",   GROUP_GLOBAL, { P_GEN_RATE, P_RULE, P_LOOP, P_OCTAVE } },
     { "ALIVE",   GROUP_GLOBAL, { P_FLOOR, P_SEED_AMOUNT, P_STALL, P_SWING_PATTERN } },
+    { "FX",      GROUP_GLOBAL, { P_REVERB, P_SPACE, P_ECHO, P_ECHO_TIME } },
     { "PLAY",    GROUP_VOICE,  { P_RATE, P_PICK, P_ORDER, P_PITCH } },
     { "SHAPE",   GROUP_VOICE,  { P_LENGTH, P_ACCENT, P_CHANNEL, P_EVERY } },
     { "CHANCE",  GROUP_VOICE,  { P_CHANCE, P_RATCHET, P_TIE, P_KEYS_VEL } },
+    { "SOUND",   GROUP_VOICE,  { P_SOUND, P_SHAPE, P_LEVEL, P_NONE } },
+    { "ENV",     GROUP_VOICE,  { P_ATTACK, P_DECAY, P_SUSTAIN, P_RELEASE } },
     { "OUTPUT",  GROUP_CONFIG, { P_PORTS, P_CV_RANGE, P_GATE_LEVEL, P_CV_WORLD } },
     { "CLOCK",   GROUP_CONFIG, { P_CLOCK_SRC, P_CLOCK_IN, P_CLOCK_OUT, P_MIDI_CLOCK } },
     { "CONTROL", GROUP_CONFIG, { P_SIM_CC, P_CC_IN, P_CC_ECHO, P_NOTE_IN } },
-    { "SYSTEM",  GROUP_CONFIG, { P_SYS_CHANNEL, P_SAVE_SETTINGS, P_BOOTLOADER, P_NONE } },
+    { "SYSTEM",  GROUP_CONFIG, { P_SYS_CHANNEL, P_SYNTH, P_SAVE_SETTINGS, P_BOOTLOADER } },
 };
 #define PAGE_COUNT ((int)(sizeof(pages) / sizeof(pages[0])))
 
@@ -65,6 +70,18 @@ static const param_info_t info[P_COUNT] = {
     [P_RATCHET]       = { "RATCH", 0, 100, 0 },
     [P_TIE]           = { "TIE",   0, 100, 0 },
     [P_KEYS_VEL]      = { "KEYVL", 1, 127, 100 },
+    [P_SOUND]         = { "SOUND", 0, 9, 0 },
+    [P_SHAPE]         = { "SHAPE", -100, 100, 0 },
+    [P_LEVEL]         = { "LEVEL", 0, 100, 80 },
+    [P_ATTACK]        = { "ATTCK", 0, 100, 0 },
+    [P_DECAY]         = { "DECAY", 0, 100, 40 },
+    [P_SUSTAIN]       = { "SUST",  0, 100, 50 },
+    [P_RELEASE]       = { "REL",   0, 100, 20 },
+    [P_REVERB]        = { "REVRB", 0, 100, 25 },
+    [P_SPACE]         = { "SPACE", 0, 100, 50 },
+    [P_ECHO]          = { "ECHO",  0, 100, 15 },
+    [P_ECHO_TIME]     = { "TIME",  0, SYNTH_ECHO_TIMES - 1, 2 },
+    [P_SYNTH]         = { "SYNTH", 0, 1, 1 },
     [P_PORTS]         = { "MIDI",  0, PORTS_COUNT - 1, PORTS_BOTH },
     [P_CV_RANGE]      = { "CV",    0, CVR_COUNT - 1, CVR_0_5 },
     [P_GATE_LEVEL]    = { "GATE",  0, 1, 0 },
@@ -90,6 +107,23 @@ bool param_is_action(param_t p) { return p == P_SAVE_SETTINGS || p == P_BOOTLOAD
 int param_default(param_t p)
 {
     return p < P_COUNT ? info[p].def : 0;
+}
+
+int param_reset_value(const engine_t *e, param_t p, int v)
+{
+    if (p == P_SHAPE || p == P_ATTACK || p == P_DECAY || p == P_SUSTAIN || p == P_RELEASE) {
+        life_scene_t s;
+        engine_pick_sound(&s, 0, e->s.sound[v < 0 || v >= LIFE_VOICES ? 0 : v]);
+        switch (p) {
+        case P_SHAPE: return s.shape[0];
+        case P_ATTACK: return s.attack[0];
+        case P_DECAY: return s.decay[0];
+        case P_SUSTAIN: return s.sustain[0];
+        default: return s.release[0];
+        }
+    }
+    if (p == P_SOUND) return e->s.sound[v < 0 || v >= LIFE_VOICES ? 0 : v];
+    return param_default(p);
 }
 
 static const uint8_t every_values[4] = { 0, 34, 67, 100 };
@@ -124,6 +158,18 @@ int param_get(const engine_t *e, param_t p, int v)
     case P_RATCHET: return s->ratchet[v];
     case P_TIE: return s->tie[v];
     case P_KEYS_VEL: return c->keys_vel;
+    case P_SOUND: return s->sound[v];
+    case P_SHAPE: return s->shape[v];
+    case P_LEVEL: return s->level[v];
+    case P_ATTACK: return s->attack[v];
+    case P_DECAY: return s->decay[v];
+    case P_SUSTAIN: return s->sustain[v];
+    case P_RELEASE: return s->release[v];
+    case P_REVERB: return s->reverb;
+    case P_SPACE: return s->space;
+    case P_ECHO: return s->echo;
+    case P_ECHO_TIME: return s->echo_time;
+    case P_SYNTH: return c->synth;
     case P_PORTS: return c->ports;
     case P_CV_RANGE: return c->cv_range;
     case P_GATE_LEVEL: return c->gate_10v;
@@ -175,6 +221,18 @@ void param_set(engine_t *e, param_t p, int v, int value)
     case P_RATCHET: s->ratchet[v] = u; break;
     case P_TIE: s->tie[v] = u; break;
     case P_KEYS_VEL: c->keys_vel = u; break;
+    case P_SOUND: engine_pick_sound(s, v, value); break;
+    case P_SHAPE: s->shape[v] = (int8_t)value; break;
+    case P_LEVEL: s->level[v] = u; break;
+    case P_ATTACK: s->attack[v] = u; break;
+    case P_DECAY: s->decay[v] = u; break;
+    case P_SUSTAIN: s->sustain[v] = u; break;
+    case P_RELEASE: s->release[v] = u; break;
+    case P_REVERB: s->reverb = u; break;
+    case P_SPACE: s->space = u; break;
+    case P_ECHO: s->echo = u; break;
+    case P_ECHO_TIME: s->echo_time = u; break;
+    case P_SYNTH: c->synth = u; break;
     case P_PORTS: engine_panic(e); c->ports = u; break;
     case P_CV_RANGE: c->cv_range = u; break;
     case P_GATE_LEVEL: c->gate_10v = u; break;
@@ -196,6 +254,9 @@ static const char *const note_names[12] = {
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 };
 static const char *const off_on[2] = { "OFF", "ON" };
+static const char *const echo_time_names[SYNTH_ECHO_TIMES] = {
+    "16th", "16D", "8th", "8D", "1/4", "1/4D", "1/2", "1BAR",
+};
 
 /* the 4-char names from the shared headers carry padding */
 static void copy_trim(char *buf, int n, const char *s)
@@ -222,6 +283,17 @@ void param_format(const engine_t *e, param_t p, int v, char *buf, int n)
     case P_PICK: copy_trim(buf, n, life_sel_names[x]); return;
     case P_ORDER: copy_trim(buf, n, life_trav_names[x]); return;
     case P_PITCH: snprintf(buf, (size_t)n, "%+d", x); return;
+    case P_SOUND: snprintf(buf, (size_t)n, "%.6s", pk_sound_name(x)); return;
+    case P_SHAPE: snprintf(buf, (size_t)n, "%+d", x); return;
+    case P_LEVEL:
+    case P_ATTACK:
+    case P_DECAY:
+    case P_SUSTAIN:
+    case P_RELEASE:
+    case P_SPACE: snprintf(buf, (size_t)n, "%d", x); return;
+    case P_REVERB:
+    case P_ECHO: snprintf(buf, (size_t)n, x ? "%d" : "OFF", x); return;
+    case P_ECHO_TIME: snprintf(buf, (size_t)n, "%s", echo_time_names[x]); return;
     case P_LENGTH: snprintf(buf, (size_t)n, "%d%%", x * 10); return;
     case P_ACCENT:
     case P_CHANCE:
@@ -249,6 +321,7 @@ void param_format(const engine_t *e, param_t p, int v, char *buf, int n)
         snprintf(buf, (size_t)n, x ? "%d" : "OFF", clock_out_ppqn_values[x]);
         return;
     case P_MIDI_CLOCK:
+    case P_SYNTH:
     case P_SIM_CC:
     case P_CC_ECHO:
     case P_NOTE_IN: snprintf(buf, (size_t)n, "%s", off_on[x ? 1 : 0]); return;
@@ -307,6 +380,11 @@ void param_detail(const engine_t *e, param_t p, int v, char *buf, int n)
     case P_CV_WORLD: snprintf(buf, (size_t)n, x ? "CV5 full CV6 change" : "CV5-8 velocity"); return;
     case P_CC_IN: if (x) snprintf(buf, (size_t)n, "CC %d-%d", x, cc_last_number(x)); return;
     case P_SAVE_SETTINGS: snprintf(buf, (size_t)n, "write settings"); return;
+    case P_SOUND: snprintf(buf, (size_t)n, "%s", pk_sound_name(x)); return;
+    case P_SHAPE: snprintf(buf, (size_t)n, "wave or pulse"); return;
+    case P_SYNTH: snprintf(buf, (size_t)n, x ? "voices play USB audio" : "MIDI and CV only"); return;
+    case P_SPACE: snprintf(buf, (size_t)n, "reverb length"); return;
+    case P_ECHO_TIME: snprintf(buf, (size_t)n, "synced to tempo"); return;
     case P_BOOTLOADER: snprintf(buf, (size_t)n, "firmware update"); return;
     default: return;
     }

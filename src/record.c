@@ -63,7 +63,7 @@ static bool open_record(reader_t *r, const uint8_t *buf, size_t len, uint8_t kin
     r->pos = 0;
     r->ok = true;
     if (len < RECORD_HEADER + 4 || memcmp(buf, "OXLF", 4) != 0) return false;
-    if (buf[4] != RECORD_VERSION || buf[5] != kind) return false;
+    if (buf[4] < 1 || buf[4] > RECORD_VERSION || buf[5] != kind) return false;
     size_t payload = (size_t)buf[6] | ((size_t)buf[7] << 8);
     size_t total = RECORD_HEADER + payload + 4;
     if (total > len || total > RECORD_MAX) return false;
@@ -102,6 +102,17 @@ size_t record_encode_scene(const life_scene_t *s, uint8_t *buf)
     put8(&w, s->swing_pattern);
     put8(&w, s->loop_len);
     put16(&w, s->bpm);
+    putn(&w, s->sound, LIFE_VOICES);
+    putn(&w, (const uint8_t *)s->shape, LIFE_VOICES);
+    putn(&w, s->attack, LIFE_VOICES);
+    putn(&w, s->decay, LIFE_VOICES);
+    putn(&w, s->sustain, LIFE_VOICES);
+    putn(&w, s->release, LIFE_VOICES);
+    putn(&w, s->level, LIFE_VOICES);
+    put8(&w, s->reverb);
+    put8(&w, s->space);
+    put8(&w, s->echo);
+    put8(&w, s->echo_time);
     return finish(&w);
 }
 
@@ -110,7 +121,8 @@ bool record_decode_scene(const uint8_t *buf, size_t len, life_scene_t *out)
     reader_t r;
     if (!open_record(&r, buf, len, RECORD_SCENE)) return false;
     life_scene_t s;
-    memset(&s, 0, sizeof(s));
+    engine_default_scene(&s);   /* a version-1 scene keeps the default sounds */
+    life_clear(&s.world);
     for (int x = 0; x < LIFE_W; ++x) {
         uint16_t col = get16(&r);
         for (int y = 0; y < LIFE_H; ++y) life_set(&s.world, x, y, (col >> y) & 1u);
@@ -137,6 +149,19 @@ bool record_decode_scene(const uint8_t *buf, size_t len, life_scene_t *out)
     s.swing_pattern = get8(&r);
     s.loop_len = get8(&r);
     s.bpm = get16(&r);
+    if (buf[4] >= 2) {
+        getn(&r, s.sound, LIFE_VOICES);
+        getn(&r, (uint8_t *)s.shape, LIFE_VOICES);
+        getn(&r, s.attack, LIFE_VOICES);
+        getn(&r, s.decay, LIFE_VOICES);
+        getn(&r, s.sustain, LIFE_VOICES);
+        getn(&r, s.release, LIFE_VOICES);
+        getn(&r, s.level, LIFE_VOICES);
+        s.reverb = get8(&r);
+        s.space = get8(&r);
+        s.echo = get8(&r);
+        s.echo_time = get8(&r);
+    }
     if (!r.ok) return false;
     *out = s;
     return true;
@@ -163,6 +188,7 @@ size_t record_encode_settings(const life_settings_t *c, uint8_t *buf)
     put8(&w, c->note_in);
     put8(&w, c->keys_vel);
     put8(&w, c->sys_channel);
+    put8(&w, c->synth);
     return finish(&w);
 }
 
@@ -171,7 +197,7 @@ bool record_decode_settings(const uint8_t *buf, size_t len, life_settings_t *out
     reader_t r;
     if (!open_record(&r, buf, len, RECORD_SETTINGS)) return false;
     life_settings_t c;
-    memset(&c, 0, sizeof(c));
+    engine_default_settings(&c);
     c.root = get8(&r);
     c.scale = get8(&r);
     c.octave = get8(&r);
@@ -189,6 +215,7 @@ bool record_decode_settings(const uint8_t *buf, size_t len, life_settings_t *out
     c.note_in = get8(&r);
     c.keys_vel = get8(&r);
     c.sys_channel = get8(&r);
+    if (buf[4] >= 2) c.synth = get8(&r);
     if (!r.ok) return false;
     *out = c;
     return true;

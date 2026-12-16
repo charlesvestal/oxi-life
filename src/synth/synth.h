@@ -1,0 +1,40 @@
+/* The synth: Plinky's engine (pk.c), played by the sequencer, heard over USB
+   audio as a 48 kHz stereo input on the computer.
+
+   The engine renders in a timer interrupt (TIM4, 1 kHz, priority 9: below the
+   TRS MIDI UART, USB and CV, above the main loop), at Plinky's 31250 Hz,
+   resampled to 48 kHz into a ring the USB audio function reads every
+   millisecond. It renders only while the computer records.
+
+   The main loop never touches the engine: these calls queue events that the
+   interrupt applies between blocks. */
+#ifndef SYNTH_H
+#define SYNTH_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define SYNTH_TIMBRES 4
+/* Echo times, synced to the tempo: 16th, dotted 16th, 8th, dotted 8th, 1/4,
+   dotted 1/4, 1/2, a bar. */
+#define SYNTH_ECHO_TIMES 8
+
+/* Before midi_init(): adds the USB audio function. */
+void synth_init(void);
+
+void synth_note_on(int timbre, int note, int velocity);
+void synth_note_off(int timbre, int note);
+void synth_panic(void);
+
+void synth_load_sound(int timbre, int sound);
+void synth_set_knob(int timbre, int param, int knob);   /* pk_knob_set on the timbre */
+void synth_set_level(int timbre, int percent);
+void synth_set_fx(int reverb, int space, int echo, int echo_time);
+void synth_set_bpm(int bpm);
+
+/* The computer is recording, so the synth renders. */
+bool synth_streaming(void);
+/* Share of the CPU the render took over the last second, 0-100. */
+int synth_load(void);
+
+#endif

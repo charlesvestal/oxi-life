@@ -8,6 +8,8 @@
 #include "midi.h"
 #include "notecount.h"
 #include "swing.h"
+#include "synth/pk.h"
+#include "synth/synth.h"
 #include "system.h"
 
 #define RETRIGGER_US   2000u   /* gate low this long between back-to-back notes */
@@ -22,6 +24,7 @@ static const midi_port_t out_port[OUT_PORTS] = { MIDI_TRS_OUT, MIDI_USB };
 static engine_t *eng;
 static bool cv_on;
 static notecount_t midi_notes;
+static notecount_t synth_notes;   /* by timbre rather than channel: two sources, one note */
 
 /* Note-offs that did not fit in an output's buffer, retried every pass: a
    dropped note-off is a stuck note. One bit per channel and note. */
@@ -210,6 +213,10 @@ static void sink_note_on(void *ctx, int v, int ch, int note, int vel)
     if (notecount_on(&midi_notes, ch, note) == NC_RETRIGGER) send_note_off(ch, note);
     send_note_on(ch, note, vel & 127);
     cv_note_on(v, note, vel);
+    if (eng->cfg.synth && v >= 0 && v < LIFE_VOICES) {
+        notecount_on(&synth_notes, v, note);
+        synth_note_on(v, note, vel);
+    }
 }
 
 static void sink_note_off(void *ctx, int v, int ch, int note)
@@ -217,6 +224,7 @@ static void sink_note_off(void *ctx, int v, int ch, int note)
     (void)ctx;
     if (notecount_off(&midi_notes, ch & 15, note & 127)) send_note_off(ch & 15, note & 127);
     cv_note_off(v, note);
+    if (v >= 0 && v < LIFE_VOICES && notecount_off(&synth_notes, v, note & 127)) synth_note_off(v, note & 127);
 }
 
 static void sink_cc(void *ctx, int ch, int cc, int value)
@@ -244,6 +252,7 @@ void output_init(engine_t *e, bool cv_ok)
     eng = e;
     cv_on = cv_ok;
     notecount_clear(&midi_notes);
+    notecount_clear(&synth_notes);
     memset(held, 0, sizeof(held));
     memset(held_total, 0, sizeof(held_total));
     memset(pending_off, 0, sizeof(pending_off));
@@ -280,6 +289,52 @@ void output_panic(void)
         rise_pending[v] = fall_pending[v] = false;
         set_gate(v, false);
     }
+    notecount_clear(&synth_notes);
+    synth_panic();
+}
+
+/* --- the synth's sounds follow the scene --------------------------------- */
+
+typedef struct {
+    uint8_t sound, level, attack, decay, sustain, release;
+    int8_t shape;
+} voice_sound_t;
+
+static voice_sound_t applied[LIFE_VOICES];
+static uint8_t fx_applied[4];
+static uint8_t synth_on_applied;
+static bool sound_primed;
+
+static void sync_synth(const transport_t *t)
+{
+    const life_scene_t *s = &eng->s;
+    if (sound_primed && synth_on_applied && !eng->cfg.synth) {
+        notecount_clear(&synth_notes);
+        synth_panic();
+    }
+    synth_on_applied = eng->cfg.synth;
+
+    for (int v = 0; v < LIFE_VOICES; ++v) {
+        voice_sound_t *a = &applied[v];
+        bool all = !sound_primed || a->sound != s->sound[v];
+        if (all) {
+            synth_load_sound(v, s->sound[v]);
+            a->sound = s->sound[v];
+        }
+        if (all || a->shape != s->shape[v]) synth_set_knob(v, PK_PWM, a->shape = s->shape[v]);
+        if (all || a->attack != s->attack[v]) synth_set_knob(v, PK_A, a->attack = s->attack[v]);
+        if (all || a->decay != s->decay[v]) synth_set_knob(v, PK_D, a->decay = s->decay[v]);
+        if (all || a->sustain != s->sustain[v]) synth_set_knob(v, PK_S, a->sustain = s->sustain[v]);
+        if (all || a->release != s->release[v]) synth_set_knob(v, PK_R, a->release = s->release[v]);
+        if (all || a->level != s->level[v]) synth_set_level(v, a->level = s->level[v]);
+    }
+    uint8_t fx[4] = { s->reverb, s->space, s->echo, s->echo_time };
+    if (!sound_primed || memcmp(fx, fx_applied, sizeof(fx)) != 0) {
+        memcpy(fx_applied, fx, sizeof(fx));
+        synth_set_fx(fx[0], fx[1], fx[2], fx[3]);
+    }
+    synth_set_bpm((int)(60000000u / transport_us_per_qn(t)));
+    sound_primed = true;
 }
 
 /* MIDI clock goes to outputs that got a Start. Clock out is wanted while
@@ -376,6 +431,7 @@ void output_update(const transport_t *t, uint32_t now)
     }
 
     for (int i = 0; i < OUT_PORTS; ++i) retry_pending(i);
+    sync_synth(t);
 
     /* gates: delayed rises and minimum-length falls */
     for (int v = 0; v < LIFE_VOICES; ++v) {

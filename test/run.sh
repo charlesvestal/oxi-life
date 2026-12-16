@@ -10,6 +10,7 @@ cc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -I"$root/src" -I"$root/external/plinky-life/src" \
     "$root/test/test_main.c" "$root/src/engine.c" "$root/src/swing.c" \
     "$root/src/transport.c" "$root/src/record.c" "$root/src/params.c" \
+    -DPK_HOST "$root/src/synth/pk.c" \
     -o "$out/test_main"
 "$out/test_main"
 
