@@ -281,49 +281,6 @@ static void step_generation(engine_t *e)
     if (e->sink && e->sink->world) e->sink->world(e->ctx, &st);
 }
 
-/* Jump back len generations: the world, the respawn stream that decides when
-   cells are sprinkled in, and prev_world so ties see no seam. */
-static bool loop_restore(engine_t *e, int len)
-{
-    loop_frame_t target, before;
-    if (!loop_peek(&e->loop_buf, len, &target)) return false;
-    loop_frame_to_world(&target, &e->s.world);
-    loop_frame_to_respawn(&target, &e->respawn);
-    if (loop_peek(&e->loop_buf, len + 1, &before)) loop_frame_to_world(&before, &e->prev_world);
-
-    /* The newest frame was recorded before the jump. Overwrite it with what
-       plays from here, or the next boundary would jump back onto this
-       boundary's pre-jump world, a no-op, and the loop would only take hold
-       on every other boundary (twice its length). plinky-life's panel.cpp
-       records the same way and has this bug. */
-    loop_frame_set(&e->loop_buf.frame[e->loop_buf.head], &e->s.world, &e->respawn);
-    return true;
-}
-
-/* Recording is unconditional: that is what makes arming retroactive. */
-static void loop_on_generation(engine_t *e, uint32_t index)
-{
-    loop_record(&e->loop_buf, &e->s.world, &e->respawn);
-
-    int len = life_loop_lens[e->s.loop_len];
-    if (!len || e->loop_state == LOOP_OFF) return;
-    if (index % (uint32_t)len) return;
-
-    switch (e->loop_state) {
-    case LOOP_ARMED:
-        if (loop_restore(e, len)) e->loop_state = LOOP_LOCKED;
-        break;
-    case LOOP_LOCKED:
-        loop_restore(e, len);
-        break;
-    case LOOP_RETAKE:
-        e->loop_state = LOOP_LOCKED;
-        break;
-    default:
-        break;
-    }
-}
-
 /* --- the voices --------------------------------------------------------- */
 
 static void fire_voice(engine_t *e, int v, uint32_t now)
@@ -453,7 +410,9 @@ void engine_update(engine_t *e, int64_t phase, uint32_t now)
             if (gedges > LIFE_MAX_CATCHUP) gedges = LIFE_MAX_CATCHUP;
             for (int64_t i = 0; i < gedges; ++i) {
                 step_generation(e);
-                loop_on_generation(e, (uint32_t)(gidx - (gedges - 1 - i)));
+                e->loop_state = (uint8_t)loop_on_generation(
+                    &e->loop_buf, e->loop_state, life_loop_lens[e->s.loop_len],
+                    (unsigned int)(gidx - (gedges - 1 - i)), &e->s.world, &e->respawn, &e->prev_world);
             }
         }
         e->generation = (uint32_t)gidx;

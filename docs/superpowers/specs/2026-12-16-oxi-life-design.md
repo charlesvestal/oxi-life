@@ -299,7 +299,8 @@ load a scene automatically.
   the keyboard over its voice) are counted. A second note-on retriggers, and
   only the last release sends the note-off.
 - **Loop fix:** a locked loop now overwrites the newest ring frame after each
-  jump. Without that it took hold only on every other boundary; plinky-life's
-  panel.cpp has this bug.
+  jump. Without that it took hold only on every other boundary. The fix and
+  the loop's per-generation step now live in plinky-life's loopbuf.h, shared
+  by both firmwares.
 - **Config pages:** keyboard velocity is on the voice CHANCE page, and the
   System page has the system channel and a bootloader entry.

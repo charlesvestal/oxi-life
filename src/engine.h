@@ -31,7 +31,8 @@ extern const life_rate_t life_rates[LIFE_NUM_RATES];
 extern const char *const life_rate_names[LIFE_NUM_RATES];
 extern const unsigned char life_loop_lens[LIFE_NUM_LOOPS];
 
-enum { LOOP_OFF = 0, LOOP_ARMED, LOOP_LOCKED, LOOP_RETAKE };
+enum { LOOP_OFF = LOOP_STATE_OFF, LOOP_ARMED = LOOP_STATE_ARMED, LOOP_LOCKED = LOOP_STATE_LOCKED,
+       LOOP_RETAKE = LOOP_STATE_RETAKE };
 
 enum { PORTS_BOTH = 0, PORTS_USB, PORTS_TRS, PORTS_OFF, PORTS_COUNT };
 enum { CVR_0_5 = 0, CVR_M3_5, CVR_COUNT };
