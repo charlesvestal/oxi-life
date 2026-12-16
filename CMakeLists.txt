@@ -1,0 +1,40 @@
+cmake_minimum_required(VERSION 3.20)
+
+set(OXI_ONE_SDK ${CMAKE_CURRENT_LIST_DIR}/../oxi-one-sdk CACHE PATH "The OXI ONE MK1 SDK")
+set(CMAKE_TOOLCHAIN_FILE ${OXI_ONE_SDK}/cmake/arm-none-eabi.cmake)
+project(oxi_life C CXX ASM)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+add_subdirectory(${OXI_ONE_SDK} oxi_one_sdk)
+
+oxi_one_add_firmware(oxi_life
+    src/main.c
+    src/engine.c
+    src/swing.c
+    src/transport.c
+    src/record.c
+    src/params.c
+    src/output.c
+    src/store.c
+    src/gfx.c
+    src/ui_input.c
+    src/ui_grid.c
+    src/ui_screen.c
+    USB_NAME "Oxi Life"
+)
+target_include_directories(oxi_life PRIVATE
+    src
+    external/plinky-life/src
+    ${OXI_ONE_SDK}/examples/common
+)
+target_compile_options(oxi_life PRIVATE -Wall -Wextra -Werror)
+
+# debug_init(): lets tools/oxi_one_debug.py read memory and restart into the
+# bootloader over USB. For development only: anything on USB can read RAM.
+option(OXI_LIFE_DEBUG "Build in the SDK's USB debugger" OFF)
+if(OXI_LIFE_DEBUG)
+    target_compile_definitions(oxi_life PRIVATE OXI_LIFE_DEBUG)
+endif()

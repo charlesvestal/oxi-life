@@ -280,3 +280,26 @@ load a scene automatically.
 - **On the device:** a written checklist. It covers flashing over USB, each button, MIDI out
   on USB and TRS, CV and gate on a scope or tuner, MIDI clock in and out, the clock jacks,
   save and load, and a refused erase.
+
+## Where the build differs from this spec
+
+- **Time:** the engine runs on a Q16 quarter-note phase, like the Plinky, not
+  24 PPQN ticks. MIDI clock still drives it at 24 PPQN.
+- **Pitch:** ±15 scale degrees, not ±7. Voice 4's default of −9 was outside ±7,
+  so the CC block clamped it on the first echo. plinky-life has the same
+  mismatch.
+- **Swing:** plain 16th swing at up to 75%, plus seven shuffle patterns that
+  are new here. The Plinky's came from its firmware, which isn't available.
+- **World CVs:** CV 7 and 8 carry births and deaths.
+- **Uncalibrated CV:** a missing calibration shows a warning instead of turning
+  CV off. Only DACs that don't answer turn CV and gates off.
+- **Encoder pushes:** encoder push on LOOP takes a new loop (the Plinky's tap on
+  the lit pad) instead of resetting it; turning to OFF turns it off.
+- **Shared MIDI notes:** two sources on one channel and note (two voices, or
+  the keyboard over its voice) are counted. A second note-on retriggers, and
+  only the last release sends the note-off.
+- **Loop fix:** a locked loop now overwrites the newest ring frame after each
+  jump. Without that it took hold only on every other boundary; plinky-life's
+  panel.cpp has this bug.
+- **Config pages:** keyboard velocity is on the voice CHANCE page, and the
+  System page has the system channel and a bootloader entry.
