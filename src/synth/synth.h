@@ -1,6 +1,8 @@
 /* The synth: Plinky's engine (pk.c), played by the sequencer, heard over USB
    audio as a 48 kHz stereo input on the computer.
 
+   It can also play on the clock-out jack as PWM (synth_set_outputs).
+
    The engine renders in a timer interrupt (TIM4, 1 kHz, priority 9: below the
    TRS MIDI UART, USB and CV, above the main loop), at Plinky's 31250 Hz,
    resampled to 48 kHz into a ring the USB audio function reads every
@@ -32,7 +34,13 @@ void synth_set_level(int timbre, int percent);
 void synth_set_fx(int reverb, int space, int echo, int echo_time);
 void synth_set_bpm(int bpm);
 
-/* The computer is recording, so the synth renders. */
+/* Where the synth plays: USB audio, the clock-out jack (PWM, tip left, ring
+   right; it stops carrying clock), or both. 0 is off. */
+#define SYNTH_OUT_USB  1
+#define SYNTH_OUT_JACK 2
+void synth_set_outputs(uint8_t mask);
+
+/* The synth is rendering: the computer records, or the jack plays. */
 bool synth_streaming(void);
 /* Share of the CPU the render took over the last second, 0-100. */
 int synth_load(void);

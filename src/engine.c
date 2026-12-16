@@ -152,7 +152,7 @@ void engine_clamp_settings(life_settings_t *c)
     c->note_in = c->note_in ? 1 : 0;
     if (c->keys_vel < 1 || c->keys_vel > 127) c->keys_vel = 100;
     if (c->sys_channel < 1 || c->sys_channel > 16) c->sys_channel = 16;
-    c->synth = c->synth ? 1 : 0;
+    if (c->synth > 3) c->synth = 1;
 }
 
 /* --- runtime ------------------------------------------------------------ */

@@ -313,6 +313,7 @@ static void sync_synth(const transport_t *t)
         synth_panic();
     }
     synth_on_applied = eng->cfg.synth;
+    synth_set_outputs(eng->cfg.synth);
 
     for (int v = 0; v < LIFE_VOICES; ++v) {
         voice_sound_t *a = &applied[v];
@@ -387,6 +388,10 @@ static void update_midi_clock(const transport_t *t, bool restarted)
 
 static void update_jack_clock(const transport_t *t, bool restarted, uint32_t now)
 {
+    if (eng->cfg.synth & SYNTH_OUT_JACK) {
+        jack_high = false;   /* the jack carries the synth: no clock */
+        return;
+    }
     start_stop_out(t->running);
     uint8_t ppqn = clock_out_ppqn_values[eng->cfg.clock_out_ppqn <= CLOCK_PPQN_COUNT ? eng->cfg.clock_out_ppqn : 0];
     if (!t->running || !ppqn) {

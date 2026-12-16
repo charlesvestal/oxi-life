@@ -135,9 +135,36 @@ static uint32_t next_frame(void)
     return (uint16_t)out[0] | ((uint32_t)(uint16_t)out[1] << 16);
 }
 
-static bool was_streaming;
+/* --- outputs ------------------------------------------------------------
+
+   USB: the ring fill() reads. The jack: a ring a 48 kHz PWM interrupt reads,
+   one frame per sample, on the clock-out jack (tip left, ring right). With
+   the jack on, the jack's clock sets the pace and USB adjusts its packet
+   sizes to the drift; with USB alone, the render tops the USB ring up to the
+   computer's clock. */
+
+#define PWM_PERIOD    1750u   /* 84 MHz / 1750 = 48 kHz, ~10.8 bits */
+#define PWM_PRIORITY  3       /* short, and its timing is the sound */
+#define SLACK_FRAMES  16u
+
+static uint32_t jring[RING_FRAMES];
+static volatile uint32_t jring_head, jring_tail;
+static volatile uint8_t outputs;         /* SYNTH_OUT_* bits, set by the main loop */
+static bool usb_primed;
+
+static void push(uint32_t *buf, volatile uint32_t *head, volatile uint32_t *tail, uint32_t frame)
+{
+    uint32_t h = *head;
+    if (h - *tail >= RING_FRAMES) return;   /* full: drop */
+    buf[h & (RING_FRAMES - 1)] = frame;
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    *head = h + 1;
+}
+
+static bool was_rendering;
 static uint32_t busy_us, window_start;
 static volatile int load_pct;
+static volatile bool rendering;
 
 void TIM4_IRQHandler(void)
 {
@@ -145,19 +172,26 @@ void TIM4_IRQHandler(void)
     uint32_t start = system_micros();
 
     drain();
-    bool streaming = usb_audio_streaming();
-    if (!streaming) {
+    uint8_t out = outputs;
+    bool usb = (out & SYNTH_OUT_USB) && usb_audio_streaming();
+    bool jack = out & SYNTH_OUT_JACK;
+    rendering = usb || jack;
+
+    if (!usb) ring_tail = ring_head;
+    if (!rendering) {
         /* nobody listens: keep the engine silent rather than rendering */
-        if (was_streaming) pk_panic();
-        was_streaming = false;
-        ring_tail = ring_head;
-    } else {
-        was_streaming = true;
-        while (ring_head - ring_tail < TARGET_FRAMES) {
-            ring[ring_head & (RING_FRAMES - 1)] = next_frame();
-            __atomic_thread_fence(__ATOMIC_RELEASE);
-            ring_head = ring_head + 1;
+        if (was_rendering) pk_panic();
+        was_rendering = false;
+    } else if (jack) {
+        was_rendering = true;
+        while (jring_head - jring_tail < TARGET_FRAMES) {
+            uint32_t f = next_frame();
+            push(jring, &jring_head, &jring_tail, f);
+            if (usb) push(ring, &ring_head, &ring_tail, f);
         }
+    } else {
+        was_rendering = true;
+        while (ring_head - ring_tail < TARGET_FRAMES) push(ring, &ring_head, &ring_tail, next_frame());
     }
 
     uint32_t end = system_micros();
@@ -169,17 +203,88 @@ void TIM4_IRQHandler(void)
     }
 }
 
+/* 48 kHz: the next frame onto the jack, silence (the midpoint) if none. */
+void TIM3_IRQHandler(void)
+{
+    TIM3->SR = ~TIM_SR_UIF;
+    uint32_t f = 0;
+    uint32_t tail = jring_tail;
+    if (jring_head != tail) {
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        f = jring[tail & (RING_FRAMES - 1)];
+        jring_tail = tail + 1;
+    }
+    int32_t l = (int16_t)(f & 0xFFFF), r = (int16_t)(f >> 16);
+    TIM3->CCR2 = (uint32_t)((l + 32768) * (int32_t)PWM_PERIOD) >> 16;   /* PC7, the tip */
+    TIM3->CCR1 = (uint32_t)((r + 32768) * (int32_t)PWM_PERIOD) >> 16;   /* PC6, the ring */
+}
+
+static void pins(bool pwm)
+{
+    GPIO_InitTypeDef gpio = {0};
+    gpio.Pin = CLOCK_OUT_PIN | START_STOP_OUT_PIN;
+    gpio.Pull = GPIO_NOPULL;
+    if (pwm) {
+        gpio.Mode = GPIO_MODE_AF_PP;
+        gpio.Speed = GPIO_SPEED_FREQ_HIGH;
+        gpio.Alternate = GPIO_AF2_TIM3;
+    } else {
+        HAL_GPIO_WritePin(GPIOC, CLOCK_OUT_PIN | START_STOP_OUT_PIN, GPIO_PIN_RESET);
+        gpio.Mode = GPIO_MODE_OUTPUT_PP;
+        gpio.Speed = GPIO_SPEED_FREQ_LOW;
+    }
+    HAL_GPIO_Init(GPIOC, &gpio);
+}
+
+void synth_set_outputs(uint8_t mask)
+{
+    uint8_t was = outputs;
+    if (mask == was) return;
+    if ((mask & SYNTH_OUT_JACK) && !(was & SYNTH_OUT_JACK)) {
+        jring_tail = jring_head;
+        __HAL_RCC_TIM3_CLK_ENABLE();
+        TIM3->CR1 = 0;
+        TIM3->PSC = 0;
+        TIM3->ARR = PWM_PERIOD - 1;
+        TIM3->CCMR1 = (6u << TIM_CCMR1_OC1M_Pos) | TIM_CCMR1_OC1PE | (6u << TIM_CCMR1_OC2M_Pos) | TIM_CCMR1_OC2PE;
+        TIM3->CCR1 = TIM3->CCR2 = PWM_PERIOD / 2;
+        TIM3->CCER = TIM_CCER_CC1E | TIM_CCER_CC2E;
+        TIM3->EGR = TIM_EGR_UG;
+        TIM3->SR = ~TIM_SR_UIF;
+        TIM3->DIER = TIM_DIER_UIE;
+        HAL_NVIC_SetPriority(TIM3_IRQn, PWM_PRIORITY, 0);
+        HAL_NVIC_EnableIRQ(TIM3_IRQn);
+        TIM3->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
+        pins(true);
+    } else if (!(mask & SYNTH_OUT_JACK) && (was & SYNTH_OUT_JACK)) {
+        pins(false);
+        HAL_NVIC_DisableIRQ(TIM3_IRQn);
+        TIM3->CR1 = 0;
+    }
+    outputs = mask;
+}
+
 /* USB interrupt, every millisecond while the computer records: hand over a
-   millisecond of frames. The render follows the computer's clock (it tops the
-   ring up to the same level every millisecond), so it is always 48. */
+   millisecond of frames, 48 normally, one more or less when the ring drifts
+   from its level (only with the jack setting the pace). Nothing until the
+   ring has filled up to its level once. */
 static uint16_t fill(int16_t *buf, uint16_t max_frames)
 {
     uint32_t tail = ring_tail;
     uint32_t avail = ring_head - tail;
     __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    if (!usb_primed) {
+        if (avail < TARGET_FRAMES - OUT_RATE / 1000u) return 0;
+        usb_primed = true;
+    }
     uint32_t n = OUT_RATE / 1000u;
+    if (avail > TARGET_FRAMES + SLACK_FRAMES) ++n;
+    else if (avail + SLACK_FRAMES < TARGET_FRAMES - OUT_RATE / 1000u) --n;
     if (n > max_frames) n = max_frames;
-    if (n > avail) n = avail;
+    if (n > avail) {
+        n = avail;
+        if (!n) { usb_primed = false; return 0; }
+    }
     for (uint32_t i = 0; i < n; ++i) {
         uint32_t f = ring[(tail + i) & (RING_FRAMES - 1)];
         buf[2 * i] = (int16_t)(f & 0xFFFF);
@@ -208,5 +313,5 @@ void synth_init(void)
     TIM4->CR1 = TIM_CR1_CEN;
 }
 
-bool synth_streaming(void) { return usb_audio_streaming(); }
+bool synth_streaming(void) { return rendering; }
 int synth_load(void) { return load_pct; }

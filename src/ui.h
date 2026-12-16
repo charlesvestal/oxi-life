@@ -35,6 +35,8 @@ typedef struct {
 
     int8_t big_enc;              /* the encoder last turned, shown large; -1 none */
     uint32_t big_until;
+    button_t held;               /* Up or Down held, for key repeat; BTN_COUNT none */
+    uint32_t repeat_at;
     char toast[48];
     uint32_t toast_until;
 } ui_t;
@@ -43,6 +45,8 @@ void ui_init(ui_t *u, engine_t *e, transport_t *t);
 
 void ui_event(ui_t *u, const control_event_t *ev, uint32_t now_ms);
 void ui_encoders(ui_t *u, uint32_t now_ms);
+/* Every pass: key repeat for held buttons. */
+void ui_tick(ui_t *u, uint32_t now_ms);
 void ui_toast(ui_t *u, const char *text, uint32_t now_ms);
 
 void ui_draw_grid(const ui_t *u, uint32_t now_us);

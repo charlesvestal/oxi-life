@@ -121,6 +121,7 @@ int main(void)
         control_event_t ev;
         while (controls_read(&ev)) ui_event(&ui, &ev, now_ms);
         ui_encoders(&ui, now_ms);
+        ui_tick(&ui, now_ms);
 
         /* settings the transport follows */
         transport_set_bpm(&tr, eng.s.bpm);

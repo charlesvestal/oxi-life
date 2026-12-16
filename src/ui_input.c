@@ -8,6 +8,8 @@
 
 #define BIG_VIEW_MS 1200
 #define TOAST_MS    1600
+#define REPEAT_DELAY_MS 400
+#define REPEAT_MS       100
 
 void ui_init(ui_t *u, engine_t *e, transport_t *t)
 {
@@ -17,6 +19,7 @@ void ui_init(ui_t *u, engine_t *e, transport_t *t)
     u->group = GROUP_GLOBAL;
     u->window = 4;   /* rows 4-11, the middle of the world */
     u->big_enc = -1;
+    u->held = BTN_COUNT;
 }
 
 const page_t *ui_page(const ui_t *u)
@@ -136,6 +139,22 @@ static void push(ui_t *u, int enc, uint32_t now_ms)
     u->big_until = now_ms + BIG_VIEW_MS;
 }
 
+static void scroll(ui_t *u, int dir)
+{
+    int w = u->window + dir;
+    u->window = (uint8_t)(w < 0 ? 0 : w > 8 ? 8 : w);
+}
+
+/* Held Up or Down keeps scrolling. */
+void ui_tick(ui_t *u, uint32_t now_ms)
+{
+    if (u->held == BTN_COUNT) return;
+    if (!button_pressed(u->held)) { u->held = BTN_COUNT; return; }
+    if ((int32_t)(now_ms - u->repeat_at) < 0) return;
+    scroll(u, u->held == BTN_UP ? -1 : 1);
+    u->repeat_at = now_ms + REPEAT_MS;
+}
+
 static void voice_button(ui_t *u, int v)
 {
     if (button_pressed(BTN_MUTE)) {
@@ -160,8 +179,16 @@ static void button(ui_t *u, button_t b, uint32_t now_ms)
         if (shift) { panic(u); ui_toast(u, "ALL NOTES OFF", now_ms); }
         else transport_stop(u->t);
         break;
-    case BTN_UP: u->window = shift ? 0 : (u->window > 0 ? u->window - 1 : 0); break;
-    case BTN_DOWN: u->window = shift ? 8 : (u->window < 8 ? u->window + 1 : 8); break;
+    case BTN_UP:
+    case BTN_DOWN:
+        if (shift) {
+            u->window = b == BTN_UP ? 0 : 8;
+        } else {
+            scroll(u, b == BTN_UP ? -1 : 1);
+            u->held = b;
+            u->repeat_at = now_ms + REPEAT_DELAY_MS;
+        }
+        break;
     case BTN_LEFT:
         if (u->mode != MODE_PAGES) { u->slot = (uint8_t)((u->slot + STORE_SLOTS - 1) % STORE_SLOTS); u->confirm = false; }
         else turn_page(u, -1);

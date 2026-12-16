@@ -57,7 +57,7 @@ typedef struct {
     uint8_t note_in;        /* played notes draw cells */
     uint8_t keys_vel;       /* keyboard velocity 1-127 */
     uint8_t sys_channel;    /* 1-16, for CCs in and out */
-    uint8_t synth;          /* the voices also play the synth (USB audio) */
+    uint8_t synth;          /* where the synth plays: 0 off, 1 USB, 2 the clock-out jack, 3 both */
 } life_settings_t;
 
 /* Everything a scene saves. */

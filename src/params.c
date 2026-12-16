@@ -81,7 +81,7 @@ static const param_info_t info[P_COUNT] = {
     [P_SPACE]         = { "SPACE", 0, 100, 50 },
     [P_ECHO]          = { "ECHO",  0, 100, 15 },
     [P_ECHO_TIME]     = { "TIME",  0, SYNTH_ECHO_TIMES - 1, 2 },
-    [P_SYNTH]         = { "SYNTH", 0, 1, 1 },
+    [P_SYNTH]         = { "SYNTH", 0, 3, 1 },
     [P_PORTS]         = { "MIDI",  0, PORTS_COUNT - 1, PORTS_BOTH },
     [P_CV_RANGE]      = { "CV",    0, CVR_COUNT - 1, CVR_0_5 },
     [P_GATE_LEVEL]    = { "GATE",  0, 1, 0 },
@@ -320,8 +320,12 @@ void param_format(const engine_t *e, param_t p, int v, char *buf, int n)
     case P_CLOCK_OUT:
         snprintf(buf, (size_t)n, x ? "%d" : "OFF", clock_out_ppqn_values[x]);
         return;
+    case P_SYNTH: {
+        static const char *const names[4] = { "OFF", "USB", "JACK", "BOTH" };
+        snprintf(buf, (size_t)n, "%s", names[x & 3]);
+        return;
+    }
     case P_MIDI_CLOCK:
-    case P_SYNTH:
     case P_SIM_CC:
     case P_CC_ECHO:
     case P_NOTE_IN: snprintf(buf, (size_t)n, "%s", off_on[x ? 1 : 0]); return;
@@ -382,7 +386,12 @@ void param_detail(const engine_t *e, param_t p, int v, char *buf, int n)
     case P_SAVE_SETTINGS: snprintf(buf, (size_t)n, "write settings"); return;
     case P_SOUND: snprintf(buf, (size_t)n, "%s", pk_sound_name(x)); return;
     case P_SHAPE: snprintf(buf, (size_t)n, "wave or pulse"); return;
-    case P_SYNTH: snprintf(buf, (size_t)n, x ? "voices play USB audio" : "MIDI and CV only"); return;
+    case P_SYNTH: {
+        static const char *const d[4] = { "MIDI and CV only", "USB audio in", "clock jack, no clock",
+                                          "USB, clock jack" };
+        snprintf(buf, (size_t)n, "%s", d[x & 3]);
+        return;
+    }
     case P_SPACE: snprintf(buf, (size_t)n, "reverb length"); return;
     case P_ECHO_TIME: snprintf(buf, (size_t)n, "synced to tempo"); return;
     case P_BOOTLOADER: snprintf(buf, (size_t)n, "firmware update"); return;
