@@ -43,6 +43,7 @@ store_result_t store_save_settings(const life_settings_t *c) { (void)c; return S
 void output_panic(void) {}
 uint32_t system_micros(void) { return fake_us; }
 void system_enter_bootloader(void) { exit(0); }
+void system_delay_ms(uint32_t ms) { (void)ms; }
 
 /* --- the picture ------------------------------------------------------------ */
 

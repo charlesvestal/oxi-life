@@ -121,6 +121,7 @@ static void push(ui_t *u, int enc, uint32_t now_ms)
         if (p == P_SAVE_SETTINGS) report_save(u, store_save_settings(&u->e->cfg), "SETTINGS", now_ms);
         if (p == P_BOOTLOADER) {
             panic(u);
+            system_delay_ms(100);   /* let the note-offs leave before the reset */
             system_enter_bootloader();
         }
         return;

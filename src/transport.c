@@ -163,7 +163,10 @@ int64_t transport_update(transport_t *t, uint32_t now)
     }
 
     /* external: interpolate between pulses, never past the next one */
-    if (t->pulse_us && (uint32_t)(now - t->pulse_us) > TRANSPORT_TIMEOUT_US && t->pulses >= 0) {
+    /* slow jack clocks (1 or 2 PPQN below 30 BPM) get longer to arrive */
+    uint32_t timeout = TRANSPORT_TIMEOUT_US;
+    if (t->ppqn < 4) timeout = TRANSPORT_TIMEOUT_US / t->ppqn * 4;
+    if (t->pulse_us && (uint32_t)(now - t->pulse_us) > timeout && t->pulses >= 0) {
         t->running = false;
         if (t->source == CLK_JACK) t->armed = true;   /* restart from 0 when pulses return */
         return t->phase;

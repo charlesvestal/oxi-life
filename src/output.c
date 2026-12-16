@@ -11,46 +11,130 @@
 #include "system.h"
 
 #define RETRIGGER_US   2000u   /* gate low this long between back-to-back notes */
+#define MIN_HIGH_US    2000u   /* a gate stays up at least this long */
 #define CLOCK_PULSE_US 5000u
+#define TICK_BURST     4       /* most MIDI clocks sent in one pass */
+
+/* The two outputs: index 0 TRS, 1 USB. */
+#define OUT_PORTS 2
+static const midi_port_t out_port[OUT_PORTS] = { MIDI_TRS_OUT, MIDI_USB };
 
 static engine_t *eng;
 static bool cv_on;
 static notecount_t midi_notes;
 
+/* Note-offs that did not fit in an output's buffer, retried every pass: a
+   dropped note-off is a stuck note. One bit per channel and note. */
+static uint32_t pending_off[OUT_PORTS][16][4];
+static int pending_count[OUT_PORTS];
+
 /* CV and gates, per voice */
 static uint8_t held[LIFE_VOICES][128];   /* sources holding each note, per voice */
 static uint8_t held_total[LIFE_VOICES];
 static bool gate_high[LIFE_VOICES];
-static bool gate_pending[LIFE_VOICES];
-static uint32_t gate_raise_at[LIFE_VOICES];
-static uint32_t gate_fell_at[LIFE_VOICES];
+static bool rise_pending[LIFE_VOICES];
+static uint32_t rise_at[LIFE_VOICES];
+static bool fall_pending[LIFE_VOICES];
+static uint32_t fall_at[LIFE_VOICES];
+static uint32_t rose_at[LIFE_VOICES];
+static uint32_t fell_at[LIFE_VOICES];
 static bool gate_10v_now;
 static uint8_t cv_world_now;
 
 /* clocks */
+static bool clock_started[OUT_PORTS];   /* this output got a Start and no Stop since */
 static bool was_running;
 static uint32_t seen_starts;
 static int64_t last_midi_tick;
 static int64_t last_jack_tick;
 static bool jack_high;
-static uint32_t jack_low_at;
+static uint32_t jack_edge_at;          /* when the jack last went high or low */
+static uint32_t jack_width;
 
-static void midi_send(const uint8_t *bytes, size_t len)
+static bool port_enabled(int i)
 {
     switch (eng->cfg.ports) {
-    case PORTS_BOTH:
-        midi_write(MIDI_TRS_OUT, bytes, len);
-        midi_write(MIDI_USB, bytes, len);
-        break;
-    case PORTS_USB: midi_write(MIDI_USB, bytes, len); break;
-    case PORTS_TRS: midi_write(MIDI_TRS_OUT, bytes, len); break;
-    default: break;
+    case PORTS_BOTH: return true;
+    case PORTS_USB: return i == 1;
+    case PORTS_TRS: return i == 0;
+    default: return false;
     }
+}
+
+static bool port_live(int i)
+{
+    return out_port[i] != MIDI_USB || midi_usb_connected();
+}
+
+static bool is_pending(int i, int ch, int note)
+{
+    return pending_off[i][ch][note >> 5] & (1u << (note & 31));
+}
+
+static void set_pending(int i, int ch, int note, bool on)
+{
+    uint32_t bit = 1u << (note & 31);
+    uint32_t *w = &pending_off[i][ch][note >> 5];
+    if (on && !(*w & bit)) { *w |= bit; ++pending_count[i]; }
+    else if (!on && (*w & bit)) { *w &= ~bit; --pending_count[i]; }
+}
+
+static bool write_off(int i, int ch, int note)
+{
+    uint8_t off[3] = { (uint8_t)(0x80 | ch), (uint8_t)note, 0 };
+    return midi_write(out_port[i], off, 3);
+}
+
+/* Send what is waiting, in order; stop at the first that still does not fit. */
+static void retry_pending(int i)
+{
+    if (!pending_count[i]) return;
+    if (!port_live(i)) {
+        memset(pending_off[i], 0, sizeof(pending_off[i]));   /* nobody to tell */
+        pending_count[i] = 0;
+        return;
+    }
+    for (int ch = 0; ch < 16; ++ch)
+        for (int note = 0; note < 128; ++note) {
+            if (!is_pending(i, ch, note)) continue;
+            if (!write_off(i, ch, note)) return;
+            set_pending(i, ch, note, false);
+            if (!pending_count[i]) return;
+        }
+}
+
+static void send_note_off(int ch, int note)
+{
+    for (int i = 0; i < OUT_PORTS; ++i) {
+        if (!port_enabled(i) || !port_live(i)) continue;
+        retry_pending(i);
+        if (pending_count[i] || !write_off(i, ch, note)) set_pending(i, ch, note, true);
+    }
+}
+
+/* A note-on that does not fit is dropped: its later note-off is harmless. */
+static void send_note_on(int ch, int note, int vel)
+{
+    uint8_t on[3] = { (uint8_t)(0x90 | ch), (uint8_t)note, (uint8_t)vel };
+    for (int i = 0; i < OUT_PORTS; ++i) {
+        if (!port_enabled(i) || !port_live(i)) continue;
+        retry_pending(i);
+        if (is_pending(i, ch, note)) continue;   /* its note-off has to go first */
+        midi_write(out_port[i], on, 3);
+    }
+}
+
+static void send_bytes(const uint8_t *bytes, size_t len)
+{
+    for (int i = 0; i < OUT_PORTS; ++i)
+        if (port_enabled(i) && port_live(i)) midi_write(out_port[i], bytes, len);
 }
 
 static void set_gate(int v, bool high)
 {
-    if (gate_high[v] && !high) gate_fell_at[v] = system_micros();
+    uint32_t now = system_micros();
+    if (high && !gate_high[v]) rose_at[v] = now;
+    if (!high && gate_high[v]) fell_at[v] = now;
     gate_high[v] = high;
     if (cv_on) gate_set(v, high);
 }
@@ -75,16 +159,19 @@ static void cv_note_on(int v, int note, int vel)
     /* Every new note gets a fresh gate, so envelopes downstream retrigger: a
        note over a held gate, or one right after a gate fell (a note at 100%
        length ends in the same pass as the next begins), waits out a short low
-       gap. Chord notes after the first find the gap already pending. */
-    if (gate_pending[v]) return;
+       gap. The other notes of a chord arrive within that time and leave the
+       gate alone. */
     uint32_t now = system_micros();
+    fall_pending[v] = false;
+    if (rise_pending[v]) return;
     if (gate_high[v]) {
+        if ((uint32_t)(now - rose_at[v]) < RETRIGGER_US) return;
         set_gate(v, false);
-        gate_pending[v] = true;
-        gate_raise_at[v] = now + RETRIGGER_US;
-    } else if ((uint32_t)(now - gate_fell_at[v]) < RETRIGGER_US) {
-        gate_pending[v] = true;
-        gate_raise_at[v] = gate_fell_at[v] + RETRIGGER_US;
+        rise_pending[v] = true;
+        rise_at[v] = now + RETRIGGER_US;
+    } else if ((uint32_t)(now - fell_at[v]) < RETRIGGER_US) {
+        rise_pending[v] = true;
+        rise_at[v] = fell_at[v] + RETRIGGER_US;
     } else {
         set_gate(v, true);
     }
@@ -101,29 +188,34 @@ static void cv_note_off(int v, int note)
         cv_set_mv(v, cv_note_mv(lowest_held(v), eng->cfg.cv_range == CVR_M3_5));
         return;
     }
-    gate_pending[v] = false;
-    set_gate(v, false);   /* CV stays on the last note */
+    /* CV stays on the last note. A note shorter than the minimum still gets
+       a gate of the minimum length. */
+    uint32_t now = system_micros();
+    if (rise_pending[v]) {
+        fall_pending[v] = true;
+        fall_at[v] = rise_at[v] + MIN_HIGH_US;
+    } else if (gate_high[v] && (uint32_t)(now - rose_at[v]) < MIN_HIGH_US) {
+        fall_pending[v] = true;
+        fall_at[v] = rose_at[v] + MIN_HIGH_US;
+    } else {
+        set_gate(v, false);
+    }
 }
 
 static void sink_note_on(void *ctx, int v, int ch, int note, int vel)
 {
     (void)ctx;
-    uint8_t on[3] = { (uint8_t)(0x90 | (ch & 15)), (uint8_t)(note & 127), (uint8_t)(vel & 127) };
-    if (notecount_on(&midi_notes, ch, note) == NC_RETRIGGER) {
-        uint8_t off[3] = { (uint8_t)(0x80 | (ch & 15)), (uint8_t)(note & 127), 0 };
-        midi_send(off, 3);
-    }
-    midi_send(on, 3);
+    ch &= 15;
+    note &= 127;
+    if (notecount_on(&midi_notes, ch, note) == NC_RETRIGGER) send_note_off(ch, note);
+    send_note_on(ch, note, vel & 127);
     cv_note_on(v, note, vel);
 }
 
 static void sink_note_off(void *ctx, int v, int ch, int note)
 {
     (void)ctx;
-    if (notecount_off(&midi_notes, ch, note)) {
-        uint8_t off[3] = { (uint8_t)(0x80 | (ch & 15)), (uint8_t)(note & 127), 0 };
-        midi_send(off, 3);
-    }
+    if (notecount_off(&midi_notes, ch & 15, note & 127)) send_note_off(ch & 15, note & 127);
     cv_note_off(v, note);
 }
 
@@ -131,7 +223,7 @@ static void sink_cc(void *ctx, int ch, int cc, int value)
 {
     (void)ctx;
     uint8_t msg[3] = { (uint8_t)(0xB0 | (ch & 15)), (uint8_t)(cc & 127), (uint8_t)(value & 127) };
-    midi_send(msg, 3);
+    send_bytes(msg, 3);
 }
 
 /* With CV 5-8 on the world: 5 how full, 6 how much changed, 7 births, 8 deaths. */
@@ -154,9 +246,11 @@ void output_init(engine_t *e, bool cv_ok)
     notecount_clear(&midi_notes);
     memset(held, 0, sizeof(held));
     memset(held_total, 0, sizeof(held_total));
+    memset(pending_off, 0, sizeof(pending_off));
+    memset(pending_count, 0, sizeof(pending_count));
     for (int v = 0; v < LIFE_VOICES; ++v) {
         gate_high[v] = false;
-        gate_pending[v] = false;
+        rise_pending[v] = fall_pending[v] = false;
     }
     gate_10v_now = e->cfg.gate_10v;
     cv_world_now = e->cfg.cv_world;
@@ -173,21 +267,100 @@ void output_panic(void)
     for (int ch = 0; ch < 16; ++ch) {
         uint8_t all_off[3] = { (uint8_t)(0xB0 | ch), 123, 0 };
         uint8_t sound_off[3] = { (uint8_t)(0xB0 | ch), 120, 0 };
-        midi_send(all_off, 3);
-        midi_send(sound_off, 3);
+        send_bytes(all_off, 3);
+        send_bytes(sound_off, 3);
     }
+    /* all notes off covers anything still waiting */
+    memset(pending_off, 0, sizeof(pending_off));
+    memset(pending_count, 0, sizeof(pending_count));
     notecount_clear(&midi_notes);
     memset(held, 0, sizeof(held));
     memset(held_total, 0, sizeof(held_total));
     for (int v = 0; v < LIFE_VOICES; ++v) {
-        gate_pending[v] = false;
+        rise_pending[v] = fall_pending[v] = false;
         set_gate(v, false);
     }
 }
 
-static void realtime(uint8_t status)
+/* MIDI clock goes to outputs that got a Start. Clock out is wanted while
+   running, switched on, and not following MIDI clock (which would echo it). */
+static bool clock_wanted(int i, bool running)
 {
-    if (eng->cfg.midi_clock_out && eng->cfg.clock_src != CLK_MIDI) midi_send(&status, 1);
+    return running && eng->cfg.midi_clock_out && eng->cfg.clock_src != CLK_MIDI &&
+           port_enabled(i) && port_live(i);
+}
+
+static void clock_byte(int i, uint8_t status) { midi_write(out_port[i], &status, 1); }
+
+static void update_midi_clock(const transport_t *t, bool restarted)
+{
+    int64_t tick = t->phase * 24 / PHASE_QN;
+
+    for (int i = 0; i < OUT_PORTS; ++i) {
+        bool want = clock_wanted(i, t->running);
+        if (want && (!clock_started[i] || restarted)) {
+            if (t->phase == 0) {
+                clock_byte(i, 0xFA);
+            } else {
+                /* join mid-song: say where, then continue */
+                int sixteenths = (int)(t->phase / (PHASE_QN / 4));
+                uint8_t spp[3] = { 0xF2, (uint8_t)(sixteenths & 127), (uint8_t)((sixteenths >> 7) & 127) };
+                if (clock_started[i]) clock_byte(i, 0xFC);
+                midi_write(out_port[i], spp, 3);
+                clock_byte(i, 0xFB);
+            }
+            clock_started[i] = true;
+        } else if (!want && clock_started[i]) {
+            clock_byte(i, 0xFC);
+            clock_started[i] = false;
+        }
+    }
+
+    if (!t->running) return;
+    if (restarted) {
+        /* at the very start the first tick goes out now; on a continue that
+           tick already went out before the stop */
+        last_midi_tick = t->phase == 0 ? tick - 1 : tick;
+    }
+    if (tick - last_midi_tick > 96) last_midi_tick = tick;   /* hopelessly behind: resync */
+    for (int sent = 0; last_midi_tick < tick && sent < TICK_BURST; ++sent) {
+        ++last_midi_tick;
+        for (int i = 0; i < OUT_PORTS; ++i)
+            if (clock_started[i]) clock_byte(i, 0xF8);
+    }
+}
+
+static void update_jack_clock(const transport_t *t, bool restarted, uint32_t now)
+{
+    start_stop_out(t->running);
+    uint8_t ppqn = clock_out_ppqn_values[eng->cfg.clock_out_ppqn <= CLOCK_PPQN_COUNT ? eng->cfg.clock_out_ppqn : 0];
+    if (!t->running || !ppqn) {
+        if (jack_high) { clock_out(false); jack_high = false; jack_edge_at = now; }
+        return;
+    }
+    int64_t tick = t->phase * ppqn / PHASE_QN;
+    if (restarted) last_jack_tick = t->phase == 0 ? tick - 1 : tick;
+    if (tick - last_jack_tick > 8) last_jack_tick = tick - 1;
+
+    if (jack_high) {
+        if ((uint32_t)(now - jack_edge_at) >= jack_width) {
+            clock_out(false);
+            jack_high = false;
+            jack_edge_at = now;
+        }
+        return;
+    }
+    /* a pulse that is due goes out once the line has been low long enough,
+       so a backlog after a jump goes out as separate pulses */
+    if (last_jack_tick < tick && (uint32_t)(now - jack_edge_at) >= jack_width) {
+        ++last_jack_tick;
+        uint32_t half = transport_us_per_qn(t) / ppqn / 2;
+        jack_width = half < CLOCK_PULSE_US ? half : CLOCK_PULSE_US;
+        if (jack_width < 500) jack_width = 500;
+        clock_out(true);
+        jack_high = true;
+        jack_edge_at = now;
+    }
 }
 
 void output_update(const transport_t *t, uint32_t now)
@@ -202,54 +375,23 @@ void output_update(const transport_t *t, uint32_t now)
         for (int ch = 4; ch < 8; ++ch) cv_set_mv(ch, 0);
     }
 
-    /* gate retriggers */
+    for (int i = 0; i < OUT_PORTS; ++i) retry_pending(i);
+
+    /* gates: delayed rises and minimum-length falls */
     for (int v = 0; v < LIFE_VOICES; ++v) {
-        if (!gate_pending[v] || (int32_t)(now - gate_raise_at[v]) < 0) continue;
-        gate_pending[v] = false;
-        if (held_total[v]) set_gate(v, true);
+        if (rise_pending[v] && (int32_t)(now - rise_at[v]) >= 0) {
+            rise_pending[v] = false;
+            if (held_total[v] || fall_pending[v]) set_gate(v, true);
+        }
+        if (fall_pending[v] && !rise_pending[v] && (int32_t)(now - fall_at[v]) >= 0) {
+            fall_pending[v] = false;
+            if (!held_total[v]) set_gate(v, false);
+        }
     }
 
-    /* transport: start, stop, and position jumps */
-    bool running = t->running;
-    int64_t phase = t->phase;
-    int64_t midi_tick = phase * 24 / PHASE_QN;
-    uint8_t ppqn = clock_out_ppqn_values[eng->cfg.clock_out_ppqn <= CLOCK_PPQN_COUNT ? eng->cfg.clock_out_ppqn : 0];
-    int64_t jack_tick = ppqn ? phase * ppqn / PHASE_QN : 0;
-
-    if (running && (!was_running || t->starts != seen_starts)) {
-        if (!was_running) realtime(phase == 0 ? 0xFA : 0xFB);
-        last_midi_tick = midi_tick - 1;   /* this tick goes out now */
-        last_jack_tick = jack_tick - 1;
-    } else if (!running && was_running) {
-        realtime(0xFC);
-    }
-    was_running = running;
+    bool restarted = t->running && (!was_running || t->starts != seen_starts);
+    was_running = t->running;
     seen_starts = t->starts;
-    start_stop_out(running);
-
-    if (!running) {
-        if (jack_high) { clock_out(false); jack_high = false; }
-        return;
-    }
-
-    int sent = 0;
-    while (last_midi_tick < midi_tick && sent < 4) {
-        ++last_midi_tick;
-        ++sent;
-        realtime(0xF8);
-    }
-    last_midi_tick = midi_tick;
-
-    if (ppqn && jack_tick != last_jack_tick) {
-        last_jack_tick = jack_tick;
-        clock_out(true);
-        jack_high = true;
-        /* never longer than half a pulse */
-        uint32_t half = transport_us_per_qn(t) / ppqn / 2;
-        jack_low_at = now + (half < CLOCK_PULSE_US ? half : CLOCK_PULSE_US);
-    }
-    if (jack_high && (int32_t)(now - jack_low_at) >= 0) {
-        clock_out(false);
-        jack_high = false;
-    }
+    update_midi_clock(t, restarted);
+    update_jack_clock(t, restarted, now);
 }

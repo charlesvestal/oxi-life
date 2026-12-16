@@ -446,6 +446,17 @@ static void test_transport(void)
     now += 125000;
     transport_jack(&t, ++count, now, now);
     CHECK(t.running && t.phase == 0);   /* came back: from the start */
+
+    /* 1 PPQN at 20 BPM: pulses 3 s apart must not time out */
+    transport_set_source(&t, CLK_JACK, 1);
+    transport_stop(&t);
+    transport_stop(&t);
+    for (int p = 0; p < 4; ++p) {
+        now += 3000000;
+        transport_jack(&t, ++count, now, now);
+        transport_update(&t, now + 1000);
+    }
+    CHECK(t.running && t.phase == 3 * PHASE_QN);
 }
 
 static void test_cv(void)
