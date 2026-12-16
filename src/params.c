@@ -421,7 +421,7 @@ void param_detail(const engine_t *e, param_t p, int v, char *buf, int n)
     case P_JACK_RATE: snprintf(buf, (size_t)n, "jack PWM carrier"); return;
     case P_JACK_MODE: {
         static const char *const d[3] = { "clock jack: tip L ring R", "clock jack, balanced mono",
-                                          "CV 5, mono, 12 kHz" };
+                                          "CV 5, mono, +-4 V max" };
         snprintf(buf, (size_t)n, "%s", d[x % 3]);
         return;
     }
