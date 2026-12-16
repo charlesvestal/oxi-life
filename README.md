@@ -148,6 +148,12 @@ noise shaping or balanced mode improved it on a line input. Keep the carrier at 
 faster ones break up. Don't plug headphones straight in: the output sits at a DC
 offset of about 2.5 V.
 
+**CV 5 as audio (lo-fi).** With MODE set to CV5, JACK plays the synth in mono on CV 5
+instead (from the OXI Pipe breakout): 12-bit, 24 kHz, dithered, up to +-4 V around
++1 V, so into a line input. No hiss, but grainy. CV 5-8 stop following the voices
+meanwhile, and the clock jack keeps its clock. It runs the DAC's I2C bus at 1 MHz,
+beyond the DAC's 400 kHz rating; it showed no errors on the unit it was tested on.
+
 ## Outputs
 
 | Output | Carries |
