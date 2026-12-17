@@ -6,7 +6,7 @@
 <title>OXI ONE mirror</title>
 <style>
   /* Laid out after the OXI ONE MK1 Quick Guide 4.2's panel drawing. */
-  :root { --teal: #1fb5b8; --tealDim: #2b5a5c; --key: #2a2b2d; --keyEdge: #3a3b3e; --ink: #6a6c70; --white: #fff; }
+  :root { --teal: #1fb5b8; --tealDim: #1d3a3b; --key: #2a2b2d; --keyEdge: #3a3b3e; --ink: #4a4c50; --white: #fff; }
   * { box-sizing: border-box; }
   body { margin: 0; background: #0c0c0d; color: #ccc; font: 14px/1.4 -apple-system, system-ui, sans-serif; }
   header { display: flex; align-items: center; gap: 12px; padding: 10px 18px; }
@@ -56,17 +56,20 @@
   .chip.svgchip { background: transparent; color: var(--tealDim); }
   .chip.svgchip svg { stroke: currentColor; }
   /* lights: the main label lights white, the second label teal */
-  .m.on { color: var(--white); text-shadow: 0 0 8px #fff8; }
-  .m.on svg { filter: drop-shadow(0 0 4px #fffa); }
-  .s.on { color: var(--teal); text-shadow: 0 0 8px #1fb5b8aa; }
-  .chip.on { background: var(--teal); box-shadow: 0 0 8px #1fb5b8aa; }
-  .chip.svgchip.on { background: transparent; color: var(--teal); box-shadow: none; filter: drop-shadow(0 0 4px #1fb5b8); }
+  .m.on { color: var(--white); text-shadow: 0 0 10px #fffc; }
+  .m.on svg { filter: drop-shadow(0 0 5px #fff); }
+  .s.on { color: #5ff3f5; text-shadow: 0 0 8px #1fb5b8; }
+  .chip.on { background: #3fe0e3; box-shadow: 0 0 10px #1fb5b8; }
+  /* a lit main light also lights the key itself, so on and off read at a glance */
+  .btn:has(.m.on) { background: #45474c; border-color: #d8dadd; box-shadow: 0 0 12px #fff4; }
+  .seq:has(.m.on) { background: #2a2b2e; border-color: #d8dadd; }
+  .chip.svgchip.on { background: transparent; color: #3fe0e3; box-shadow: none; filter: drop-shadow(0 0 4px #1fb5b8); }
   .btn.down, .pad.down { outline: 2px solid #fff; outline-offset: 2px; }
   .btn.latched, .pad.latched { outline: 2px dashed var(--teal); outline-offset: 2px; }
   .big { font-size: 17px; }
   .seq { background: #121213; border: 3px solid #2e2f31; font-size: 22px; }
   .bar { width: 34px; height: 4px; border-radius: 2px; background: var(--tealDim); margin-top: 4px; }
-  .bar.on { background: var(--teal); box-shadow: 0 0 8px var(--teal); }
+  .bar.on { background: #3fe0e3; box-shadow: 0 0 10px var(--teal); }
   .dark { background: #121213; }
   #shift { background: #17615f; color: #9fe; }
   #shift .m.on { color: #fff; }
