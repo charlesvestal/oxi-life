@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OXI ONE mirror</title>
+<style>
+  /* Laid out after the OXI ONE MK1 Quick Guide 4.2's panel drawing. */
+  :root { --teal: #1fb5b8; --tealDim: #2b5a5c; --key: #2a2b2d; --keyEdge: #3a3b3e; --ink: #6a6c70; --white: #fff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0c0c0d; color: #ccc; font: 14px/1.4 -apple-system, system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 18px; }
+  header h1 { font-size: 15px; font-weight: 600; margin: 0; color: #ddd; }
+  #status { font-size: 13px; color: #999; }
+  #status[data-s="ok"]::before { content: "● "; color: #5c5; }
+  #status[data-s="wait"]::before { content: "● "; color: #db5; }
+  #status[data-s="bad"]::before { content: "● "; color: #e55; }
+  #fw { color: #777; font-size: 13px; }
+  #notice { margin: 0 18px 8px; padding: 10px 14px; background: #2a2416; color: #eec; border-radius: 8px; }
+  #stage { padding: 4px 18px; }
+  #scaler { transform-origin: 0 0; width: 1440px; }
+
+  /* the device */
+  #device { display: flex; gap: 10px; width: 1440px; padding: 12px; background: #161617; border-radius: 22px;
+            box-shadow: 0 0 0 2px #2a2a2c, 0 18px 40px #000a; user-select: none; }
+  .section { background: #1d1d1f; border: 2px solid #2b2b2e; border-radius: 14px; }
+  #left { width: 470px; display: flex; flex-direction: column; gap: 10px; }
+  #top { position: relative; height: 246px; padding: 14px 16px; }
+  #logo { position: absolute; left: 20px; top: 20px; width: 118px; color: #eee; font: 600 20px/1.1 system-ui; }
+  #logo small { display: block; font: 9px/1.6 system-ui; letter-spacing: 1px; color: #bbb; }
+  #oledWrap { position: absolute; left: 150px; top: 12px; padding: 7px 9px; background: #000; border-radius: 8px; box-shadow: inset 0 0 0 2px #111; }
+  canvas#oled { width: 282px; height: 141px; image-rendering: pixelated; display: block; }
+  #encs { position: absolute; left: 22px; right: 22px; bottom: 16px; display: flex; justify-content: space-between; align-items: center; }
+  .encBox { display: flex; align-items: center; gap: 8px; }
+  .enc { width: 50px; height: 50px; border-radius: 50%; background: radial-gradient(circle at 42% 36%, #4a4b4e, #1b1b1d 70%);
+         box-shadow: 0 0 0 3px #111, 0 3px 6px #000; cursor: ns-resize; position: relative; touch-action: none; }
+  .enc::after { content: ""; position: absolute; left: 50%; top: 4px; width: 3px; height: 12px; margin-left: -1.5px;
+                background: #ddd; border-radius: 2px; transform-origin: 50% 21px; transform: rotate(var(--a, 0deg)); }
+  .enc.down { box-shadow: 0 0 0 3px var(--teal), 0 3px 6px #000; }
+  .encLabel { writing-mode: vertical-rl; transform: rotate(180deg); font: 600 12px/1.1 system-ui; color: #ddd; white-space: nowrap; }
+  .encLabel i { font-style: normal; font-weight: 400; color: var(--teal); margin-bottom: 6px; }
+  .encLine { flex: 1; height: 2px; background: #444; margin: 0 6px; }
+
+  #bottom { flex: 1; padding: 14px 12px; display: grid; grid-template-columns: 82px 78px 78px 78px 82px;
+            grid-template-rows: 54px 54px 54px 54px 40px 62px; column-gap: 12px; row-gap: 10px; }
+  .btn { background: var(--key); border: 1px solid var(--keyEdge); border-radius: 6px; color: var(--ink);
+         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+         cursor: pointer; touch-action: none; position: relative; font: 600 15px/1 system-ui; }
+  .btn:hover { border-color: #555; }
+  .btn .s { font: 400 11px/1 system-ui; color: var(--tealDim); }
+  .btn .row { display: flex; align-items: center; gap: 6px; }
+  .btn svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+  .chip { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 3px;
+          border-radius: 3px; background: var(--tealDim); color: #0d2424; font: 600 11px/1 system-ui; }
+  .chip svg { width: 18px; height: 18px; stroke: #0d2424; }
+  .chip.svgchip { background: transparent; color: var(--tealDim); }
+  .chip.svgchip svg { stroke: currentColor; }
+  /* lights: the main label lights white, the second label teal */
+  .m.on { color: var(--white); text-shadow: 0 0 8px #fff8; }
+  .m.on svg { filter: drop-shadow(0 0 4px #fffa); }
+  .s.on { color: var(--teal); text-shadow: 0 0 8px #1fb5b8aa; }
+  .chip.on { background: var(--teal); box-shadow: 0 0 8px #1fb5b8aa; }
+  .chip.svgchip.on { background: transparent; color: var(--teal); box-shadow: none; filter: drop-shadow(0 0 4px #1fb5b8); }
+  .btn.down, .pad.down { outline: 2px solid #fff; outline-offset: 2px; }
+  .btn.latched, .pad.latched { outline: 2px dashed var(--teal); outline-offset: 2px; }
+  .big { font-size: 17px; }
+  .seq { background: #121213; border: 3px solid #2e2f31; font-size: 22px; }
+  .bar { width: 34px; height: 4px; border-radius: 2px; background: var(--tealDim); margin-top: 4px; }
+  .bar.on { background: var(--teal); box-shadow: 0 0 8px var(--teal); }
+  .dark { background: #121213; }
+  #shift { background: #17615f; color: #9fe; }
+  #shift .m.on { color: #fff; }
+  #shift.lit { background: var(--teal); }
+  #pagebtns { grid-column: 2 / 5; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  #pagebtns .btn { flex-direction: row; gap: 5px; }
+  #transport { grid-column: 2 / 5; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 4px;
+               border: 2px solid #555; border-radius: 8px; }
+  #transport .btn { position: relative; }
+  #transport .s { position: absolute; right: 8px; bottom: 6px; }
+  .brk { position: absolute; border: 2px solid #3d3d40; pointer-events: none; }
+
+  /* the grid */
+  #gridSection { flex: 1; position: relative; padding: 34px 26px 26px; display: flex; align-items: center; justify-content: center; }
+  #pads { display: grid; grid-template-columns: repeat(16, 50px); grid-auto-rows: 50px; gap: 7px 6.6px; }
+  .pad { border-radius: 6px; background: #2b2c2e; box-shadow: inset 0 0 0 1px #38393c; cursor: pointer; touch-action: none; }
+  .pad.lit { box-shadow: inset 0 0 0 1px #fff3, 0 0 12px var(--glow); }
+  .mark { position: absolute; color: #777; font: 16px/1 system-ui; transform: translate(-50%, -50%); pointer-events: none; }
+  #cvgate { position: absolute; top: 10px; font: 12px/1 system-ui; color: #aaa; transform: translateX(-50%); }
+
+  #below { display: flex; gap: 24px; margin-top: 14px; }
+  .hint { font-size: 12px; color: #888; max-width: 640px; }
+  #log { font: 12px ui-monospace, monospace; color: #888; height: 110px; overflow: hidden; white-space: pre; flex: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>OXI ONE mirror</h1>
+  <span id="status" data-s="wait">starting…</span>
+  <span id="fw"></span>
+</header>
+<div id="notice" hidden></div>
+<div id="stage"><div id="scaler">
+  <div id="device">
+    <div id="left">
+      <div class="section" id="top">
+        <div id="logo"><span id="fwname">OXI ONE</span><small id="fwver"></small></div>
+        <div id="oledWrap"><canvas id="oled" width="128" height="64"></canvas></div>
+        <div id="encs"></div>
+      </div>
+      <div class="section" id="bottom"></div>
+    </div>
+    <div class="section" id="gridSection">
+      <div id="cvgate">cv | gate</div>
+      <div id="pads"></div>
+    </div>
+  </div>
+  <div id="below">
+    <div class="hint">Click a pad or button to press it; it stays down while you hold the mouse. Shift-click or right-click
+      latches it down (click again to let go), so you can hold a step or Shift and press or turn something else. Encoders: scroll or drag up and
+      down to turn, click to push. A white outline: held on the OXI ONE or here. Labels light up as the OXI ONE lights
+      them: white for the main label, teal for the second.</div>
+    <div id="log"></div>
+  </div>
+</div></div>
+<script>
+"use strict";
+const HDR = [0xF0, 0x7D, 0x4F];
+/* button_t in controls.h, in order */
+const BUTTONS = ["arp", "seq4", "left", "end", "keyboard", "seq3", "up", "init", "arranger", "seq2", "down", "save",
+  "back", "seq1", "right", "load", "enc1", "shift", "mod", "copy", "enc2", "stop", "division", "paste",
+  "enc3", "play", "lfo", "undo", "enc4", "rec", "step_chord", "random", "mute"];
+/* button_led_t in leds.h, in order */
+const LIGHTS = ["back", "config", "arranger", "arranger_state", "keyboard", "preview", "arp", "arp_hold", "shift",
+  "stop", "seq1", "rec", "play", "seq3", "nudge", "sync", "seq1_sel", "seq2", "seq2_sel", "mute", "load",
+  "seq4", "seq4_sel", "seq3_sel", "save", "clear", "duplicate", "paste", "copy", "undo", "random", "redo",
+  "random2", "init", "x2", "end", "div2", "mod", "division", "follow", "lfo", "condense", "cvout",
+  "step_chord", "expand", "16", "left", "32", "up", "48", "right", "64", "down", "unused", "play2"];
+const DEMO = /[?&]demo\b/.test(location.search);
+
+/* icons, drawn after the panel's */
+const svg = (inner) => `<svg viewBox="0 0 24 24">${inner}</svg>`;
+const ICON = {
+  folder: svg('<path d="M3 6h6l2 2h10v11H3z"/>'),
+  copy: svg('<rect x="9" y="8" width="11" height="13" rx="1"/><path d="M6 17H4V3h11v3"/>'),
+  dup: svg('<rect x="9" y="8" width="11" height="13" rx="1"/><path d="M6 17H4V3h11v3M14.5 11.5v6M11.5 14.5h6"/>'),
+  undo: svg('<path d="M3 4v6h6"/><path d="M3.5 10A8.5 8.5 0 1 1 6 18"/>'),
+  save: svg('<path d="M4 4h12l4 4v12H4z"/><path d="M8 4v5h7V4"/><circle cx="12" cy="15" r="2.5"/>'),
+  paste: svg('<rect x="5" y="5" width="14" height="16" rx="1"/><rect x="9" y="3" width="6" height="4" rx="1"/>'),
+  clear: svg('<path d="M7 7l10 10M17 7L7 17"/>'),
+  dice: svg('<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>'),
+  shuffle: svg('<path d="M3 6h4l10 12h4M3 18h4l3-3.5M14 9.5L17 6h4M18 3l3 3-3 3M18 15l3 3-3 3"/>'),
+  arranger: svg('<path d="M2 5h9v4H2zM13 5h9v4h-9zM2 11h6v4H2zM10 11h12v4H10z"/>'),
+  piano: svg('<rect x="2.5" y="4" width="19" height="16" rx="1"/><path d="M7 4v9M12 4v9M17 4v9" stroke-width="3.5"/>'),
+  arp: svg('<rect x="2.5" y="4" width="19" height="16" rx="1"/><path d="M6 15h3M10.5 8h3M15 12h3" stroke-width="3"/>'),
+  stop: svg('<rect x="6" y="6" width="12" height="12" fill="currentColor"/>'),
+  rec: svg('<circle cx="12" cy="12" r="7" fill="currentColor" stroke="#1fb5b8" stroke-width="1.5"/>'),
+  play: svg('<path d="M5 5v14" stroke-width="2.5"/><path d="M9 5l11 7-11 7z" fill="currentColor"/>'),
+  left: svg('<path d="M15 6l-7 6 7 6z" fill="currentColor"/>'), up: svg('<path d="M6 15l6-7 6 7z" fill="currentColor"/>'),
+  down: svg('<path d="M6 9l6 7 6-7z" fill="currentColor"/>'), right: svg('<path d="M9 6l7 6-7 6z" fill="currentColor"/>'),
+};
+/* the buttons: [button, grid cell, main label html + its light, second label + its light, look] */
+const m = (html, led) => `<span class="m" data-led="${led}">${html}</span>`;
+const s = (html, led) => `<span class="s" data-led="${led}">${html}</span>`;
+const chip = (html, led, isSvg) => `<span class="chip${isSvg ? " svgchip" : ""}" data-led="${led}">${html}</span>`;
+const row = (...parts) => `<span class="row">${parts.join("")}</span>`;
+const PANEL = [
+  ["back", "1/1", m("Back", "back") + s("config", "config"), "dark big"],
+  ["load", "1/2", m(ICON.folder, "load")],
+  ["copy", "1/3", row(m(ICON.copy, "copy"), chip(ICON.dup, "duplicate"))],
+  ["undo", "1/4", row(m(ICON.undo, "undo"), s("redo", "redo"))],
+  ["seq1", "1/5", m("1", "seq1") + '<span class="bar" data-led="seq1_sel"></span>', "seq"],
+  ["arranger", "2/1", m(ICON.arranger, "arranger") + '<span class="bar" data-led="arranger_state"></span>'],
+  ["save", "2/2", m(ICON.save, "save")],
+  ["paste", "2/3", row(m(ICON.paste, "paste"), chip(ICON.clear, "clear"))],
+  ["random", "2/4", row(m(ICON.dice, "random"), chip(ICON.shuffle, "random2", true))],
+  ["seq2", "2/5", m("2", "seq2") + '<span class="bar" data-led="seq2_sel"></span>', "seq"],
+  ["keyboard", "3/1", m(ICON.piano, "keyboard") + s("preview", "preview")],
+  ["init", "3/2", row(m("Init", "init"), chip("x2", "x2"))],
+  ["mod", "3/3", m("MOD", "mod") + s("follow", "follow")],
+  ["lfo", "3/4", m("LFO", "lfo") + s("cv gate", "cvout")],
+  ["seq3", "3/5", m("3", "seq3") + '<span class="bar" data-led="seq3_sel"></span>', "seq"],
+  ["arp", "4/1/6/2", m(ICON.arp, "arp") + s("hold", "arp_hold")],
+  ["end", "4/2", row(m("End", "end"), chip("/2", "div2"))],
+  ["division", "4/3", m("Y Div", "division") + s("expand", "expand")],
+  ["step_chord", "4/4", m("Step Chord", "step_chord") + s("condense", "condense")],
+  ["seq4", "4/5/6/6", m("4", "seq4") + '<span class="bar" data-led="seq4_sel"></span>', "seq"],
+  ["shift", "6/1", m("Shift", "shift"), "big"],
+  ["mute", "6/5", m("Mute", "mute") + s("nudge", "nudge"), "dark big"],
+];
+const PAGE_BTNS = [["left", "16", "16"], ["up", "32", "32"], ["down", "48", "48"], ["right", "64", "64"]];
+const TRANSPORT = [["stop", m(ICON.stop, "stop") + s("sync", "sync")], ["rec", m(ICON.rec, "rec")],
+                   ["play", m(ICON.play, "play") + s("tap", "play2")]];
+const ENC_LABELS = [["Vel", "tempo"], ["Oct", "swing"], ["Gate", "scale"], ["Mod", "root"]];
+
+const $ = (id) => document.getElementById(id);
+let input = null, output = null, connected = false, lastData = 0;
+const oled = new Uint8Array(1024);
+let oledDirty = true;
+
+function unpack7(d) {
+  const out = [];
+  for (let i = 0; i < d.length; i += 8)
+    for (let j = 1; j < 8 && i + j < d.length; j++) out.push(d[i + j] | (((d[i] >> (j - 1)) & 1) << 7));
+  return out;
+}
+function send(bytes) {
+  if (DEMO) { demo.receive(bytes); return; }
+  if (!output) return;
+  try { output.send(HDR.concat(bytes, [0xF7])); } catch (e) { /* the port went away */ }
+}
+const subscribe = (full) => send(full ? [0x20, 1] : [0x20]);
+
+/* ---------- the panel ---------- */
+const padEls = [], btnEls = {}, encEls = [];
+const remoteDown = new Set();   /* what this page holds: "p x y", "b n" */
+const panelDown = new Set();    /* what's held on the OXI ONE */
+
+function makeButton(name, html, cls, parent, area) {
+  const el = document.createElement("div");
+  el.className = "btn " + (cls || "");
+  el.innerHTML = html;
+  if (area) el.style.gridArea = area;
+  if (name === "shift") el.id = "shift";
+  parent.appendChild(el);
+  const n = BUTTONS.indexOf(name);
+  btnEls[n] = el;
+  el.title = name.replace("_", " ");
+  hookPress(el, `b ${n}`, (v) => send([0x10, 1, n, 0, v]));
+}
+for (const [name, area, html, cls] of PANEL) makeButton(name, html, cls, $("bottom"), area);
+const pageBox = document.createElement("div");
+pageBox.id = "pagebtns"; pageBox.style.gridArea = "5/2/6/5";
+$("bottom").appendChild(pageBox);
+for (const [name, num, led] of PAGE_BTNS) makeButton(name, m(num, led) + chip(ICON[name], name), "", pageBox);
+const transport = document.createElement("div");
+transport.id = "transport"; transport.style.gridArea = "6/2/7/5";
+$("bottom").appendChild(transport);
+for (const [name, html] of TRANSPORT) makeButton(name, html, "dark", transport);
+
+for (let y = 0; y < 8; y++) {
+  padEls.push([]);
+  for (let x = 0; x < 16; x++) {
+    const el = document.createElement("div");
+    el.className = "pad";
+    el.title = `pad ${x + 1}, ${y + 1}`;
+    $("pads").appendChild(el);
+    padEls[y].push(el);
+    hookPress(el, `p ${x} ${y}`, (v) => send([0x10, 0, x, y, v]));
+  }
+}
+/* the grid's printed marks: + between groups of 4 columns at the middle, - at rows 2|3 and 6|7 */
+function placeMarks() {
+  const g = $("gridSection").getBoundingClientRect(), k = g.width / $("gridSection").offsetWidth;
+  const at = (x, y) => { const r = padEls[y][x].getBoundingClientRect(); return [(r.left - g.left) / k, (r.top - g.top) / k]; };
+  for (const c of [4, 8, 12]) for (const [r, ch] of [[2, "–"], [4, "+"], [6, "–"]]) {
+    const [x1] = at(c - 1, 0), [x2, y2] = at(c, r), [, y1] = at(0, r - 1);
+    const el = document.createElement("div");
+    el.className = "mark"; el.textContent = ch;
+    el.style.left = `${(x1 + 50 + x2) / 2}px`; el.style.top = `${(y1 + 50 + y2) / 2}px`;
+    $("gridSection").appendChild(el);
+  }
+  const [x8] = at(7, 0), [x9] = at(8, 0);
+  $("cvgate").style.left = `${(x8 + 50 + x9) / 2}px`;
+}
+placeMarks();
+
+for (let e = 0; e < 4; e++) {
+  const box = document.createElement("div");
+  box.className = "encBox";
+  const el = document.createElement("div");
+  el.className = "enc";
+  const lab = document.createElement("div");
+  lab.className = "encLabel";
+  lab.innerHTML = `${ENC_LABELS[e][0]} <i>${ENC_LABELS[e][1]}</i>`;
+  box.append(lab, el);
+  $("encs").appendChild(box);
+  if (e < 3) { const ln = document.createElement("div"); ln.className = "encLine"; $("encs").appendChild(ln); }
+  encEls.push(el);
+  const n = BUTTONS.indexOf(`enc${e + 1}`);
+  btnEls[n] = el;
+  el.title = `encoder ${e + 1}`;
+  let angle = 0, dragY = null, moved = 0;
+  const turn = (steps) => {
+    if (!steps) return;
+    angle += steps * 15;
+    el.style.setProperty("--a", `${angle}deg`);
+    send([0x10, 2, e, 0, Math.max(1, Math.min(127, 64 + steps))]);
+  };
+  el.addEventListener("wheel", (ev) => { ev.preventDefault(); turn(ev.deltaY < 0 ? 1 : -1); }, { passive: false });
+  el.addEventListener("pointerdown", (ev) => { el.setPointerCapture(ev.pointerId); dragY = ev.clientY; moved = 0; });
+  el.addEventListener("pointermove", (ev) => {
+    if (dragY === null) return;
+    const steps = Math.trunc((dragY - ev.clientY) / 8);
+    if (steps) { turn(steps); dragY -= steps * 8; moved += Math.abs(steps); }
+  });
+  el.addEventListener("pointerup", () => {
+    if (dragY !== null && moved === 0) { send([0x10, 1, n, 0, 1]); setTimeout(() => send([0x10, 1, n, 0, 0]), 60); }
+    dragY = null;
+  });
+}
+
+function hookPress(el, key, fn) {
+  const show = () => el.classList.toggle("down", remoteDown.has(key) || panelDown.has(key));
+  el.show = show;
+  el.addEventListener("contextmenu", (ev) => ev.preventDefault());
+  el.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault();
+    if (ev.shiftKey || ev.button === 2 || el.classList.contains("latched")) {   /* latch, or let go of a latch */
+      const on = !el.classList.contains("latched");
+      el.classList.toggle("latched", on);
+      on ? remoteDown.add(key) : remoteDown.delete(key);
+      fn(on ? 1 : 0);
+      show();
+      return;
+    }
+    el.setPointerCapture(ev.pointerId);
+    remoteDown.add(key);
+    fn(1);
+    show();
+  });
+  const up = () => {
+    if (el.classList.contains("latched") || !remoteDown.has(key)) return;
+    remoteDown.delete(key);
+    fn(0);
+    show();
+  };
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
+}
+
+/* fit the device to the window */
+function fit() {
+  const k = Math.min(1, (window.innerWidth - 36) / 1440);
+  $("scaler").style.transform = `scale(${k})`;
+  $("stage").style.height = `${$("scaler").offsetHeight * k + 8}px`;
+}
+window.addEventListener("resize", fit);
+fit();
+
+/* ---------- drawing ---------- */
+const ctx = $("oled").getContext("2d");
+const img = ctx.createImageData(128, 64);
+function drawOled() {
+  for (let y = 0; y < 64; y++)
+    for (let x = 0; x < 128; x++) {
+      const on = (oled[(y >> 3) * 128 + x] >> (y & 7)) & 1, i = (y * 128 + x) * 4;
+      img.data[i] = on ? 235 : 0; img.data[i + 1] = on ? 240 : 0; img.data[i + 2] = on ? 255 : 0; img.data[i + 3] = 255;
+    }
+  ctx.putImageData(img, 0, 0);
+}
+function setRow(y, v) {
+  for (let x = 0; x < 16; x++) {
+    const [r, g, b] = [v[x * 3], v[x * 3 + 1], v[x * 3 + 2]].map((c) => Math.min(255, Math.round(Math.pow(c / 76, 0.6) * 255)));
+    const el = padEls[y][x], lit = r || g || b;
+    el.style.background = lit ? `rgb(${r},${g},${b})` : "";
+    el.style.setProperty("--glow", lit ? `rgba(${r},${g},${b},${Math.max(r, g, b) / 400})` : "transparent");
+    el.classList.toggle("lit", !!lit);
+  }
+}
+function setLights(v) {
+  for (const el of document.querySelectorAll("[data-led]")) {
+    const i = LIGHTS.indexOf(el.dataset.led);
+    el.classList.toggle("on", i >= 0 && ((v[i >> 3] >> (i & 7)) & 1) === 1);
+  }
+  $("shift").classList.toggle("lit", (v[1] & 1) === 1);   /* LED_SHIFT is light 8 */
+}
+const logLines = [];
+function log(s) {
+  logLines.unshift(s);
+  logLines.length = Math.min(logLines.length, 8);
+  $("log").textContent = logLines.join("\n");
+}
+function onEvent(kind, a, b, v, src) {
+  const who = src ? "here " : "panel";
+  if (kind === 0) {
+    const key = `p ${a} ${b}`;
+    if (!src) { v ? panelDown.add(key) : panelDown.delete(key); padEls[b][a].show(); }
+    log(`${who} pad ${a + 1},${b + 1} ${v ? "down" : "up"}`);
+  } else if (kind === 1) {
+    const key = `b ${a}`;
+    if (!src) { v ? panelDown.add(key) : panelDown.delete(key); btnEls[a]?.show?.(); }
+    if (!src && btnEls[a]?.classList.contains("enc")) btnEls[a].classList.toggle("down", !!v);
+    log(`${who} ${BUTTONS[a] ?? a} ${v ? "down" : "up"}`);
+  } else {
+    log(`${who} turn ${a + 1} ${v - 64 > 0 ? "+" : ""}${v - 64}`);
+  }
+}
+function onSysex(d) {
+  if (d.length < 5 || d[0] !== 0xF0 || d[1] !== 0x7D || d[2] !== 0x4F) return;
+  lastData = performance.now();
+  const cmd = d[3], p = Array.from(d.slice(4, d.length - 1));
+  if (cmd === 0x70) {
+    const s = String.fromCharCode(...p.slice(1)), [name, ver] = s.split("\0");
+    $("fw").textContent = `${name} ${ver}`;
+    $("fwname").textContent = name; $("fwver").textContent = `v${ver}`;
+    setStatus("ok", `connected · ${input ? input.name : "demo"}`);
+  } else if (cmd === 0x71) {
+    const v = unpack7(p.slice(2));
+    for (let i = 0; i < 32; i++) oled[p[0] * 128 + p[1] + i] = v[i];
+    oledDirty = true;
+  } else if (cmd === 0x72) setRow(p[0], unpack7(p.slice(1)));
+  else if (cmd === 0x75) setLights(unpack7(p));
+  else if (cmd === 0x73) onEvent(...p);
+}
+function frame() {
+  if (oledDirty) { drawOled(); oledDirty = false; }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* ---------- Web MIDI ---------- */
+function setStatus(s, text) { $("status").dataset.s = s; $("status").textContent = text; }
+function notice(html) { $("notice").hidden = !html; $("notice").innerHTML = html || ""; }
+let access = null;
+function pick(map) {
+  const ports = [...map.values()].filter((p) => /oxi/i.test(p.name || "") && !/update/i.test(p.name || "") && p.state !== "disconnected");
+  return ports.find((p) => /loom/i.test(p.name)) || ports[0] || null;
+}
+function attach() {
+  const i = pick(access.inputs), o = pick(access.outputs);
+  if (i === input && o === output && connected) return;
+  if (input) input.onmidimessage = null;
+  input = i; output = o; connected = !!(i && o);
+  if (!connected) { setStatus("wait", "looking for the OXI ONE…"); return; }
+  input.onmidimessage = (ev) => onSysex(ev.data);
+  setStatus("wait", `connecting · ${i.name}`);
+  subscribe(true);
+}
+function letGoOfEverything() {
+  for (const key of [...remoteDown]) {
+    const [k, a, b] = key.split(" ").map((s, i) => (i ? +s : s));
+    if (k === "p") { send([0x10, 0, a, b, 0]); padEls[b][a].classList.remove("latched"); }
+    else { send([0x10, 1, a, 0, 0]); btnEls[a]?.classList.remove("latched"); }
+    remoteDown.delete(key);
+  }
+}
+setInterval(() => {
+  if (!connected && !DEMO) return;
+  if (document.visibilityState === "visible") subscribe(false);
+  if (!DEMO && performance.now() - lastData > 7000) {
+    setStatus("wait", `no picture from ${input.name}`);
+    notice("The OXI ONE is connected but isn't sending its picture. It needs a firmware built with the mirror (<code>OXI_MIRROR</code>, on by default).");
+  } else notice(null);
+}, 1000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") subscribe(true); else { letGoOfEverything(); send([0x21]); }
+});
+window.addEventListener("pagehide", () => send([0x21]));
+window.addEventListener("blur", letGoOfEverything);
+
+async function start() {
+  if (DEMO) { demo.start(); return; }
+  if (!navigator.requestMIDIAccess) {
+    setStatus("bad", "no Web MIDI in this browser");
+    notice("The mirror needs Web MIDI with SysEx: use Chrome or Edge. Safari has no Web MIDI. <a href='?demo'>See the demo</a>.");
+    return;
+  }
+  try { access = await navigator.requestMIDIAccess({ sysex: true }); }
+  catch (e) {
+    setStatus("bad", "MIDI access blocked");
+    notice("Allow MIDI (with SysEx) for this page in the browser's site settings, then reload.");
+    return;
+  }
+  access.onstatechange = attach;
+  attach();
+}
+
+/* ---------- demo: a made-up OXI ONE speaking the same protocol ---------- */
+const demo = (() => {
+  const pack7 = (v) => { const o = []; for (let i = 0; i < v.length; i += 7) { const g = v.slice(i, i + 7); o.push(g.reduce((t, b, j) => t | ((b >> 7) << j), 0), ...g.map((b) => b & 127)); } return o; };
+  const tc = document.createElement("canvas"); tc.width = 128; tc.height = 64;
+  const tx = tc.getContext("2d", { willReadFrequently: true });
+  let step = 0;
+  function tick() {
+    tx.fillStyle = "#000"; tx.fillRect(0, 0, 128, 64); tx.fillStyle = "#fff";
+    tx.fillRect(0, 0, 128, 9); tx.font = "8px monospace";
+    tx.fillStyle = "#000"; tx.fillText("GRID   T1 P1 S1  120", 1, 7);
+    tx.fillStyle = "#fff"; tx.fillText("demo: no OXI ONE connected", 1, 22); tx.fillText(`step ${step % 16 + 1}`, 1, 34);
+    const px = tx.getImageData(0, 0, 128, 64).data, ol = new Array(1024).fill(0);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 128; x++) if (px[(y * 128 + x) * 4] > 100) ol[(y >> 3) * 128 + x] |= 1 << (y & 7);
+    for (let s = 0; s < 32; s++) { const pg = s >> 2, col = (s & 3) * 32; onSysex([...HDR, 0x71, pg, col, ...pack7(ol.slice(pg * 128 + col, pg * 128 + col + 32)), 0xF7]); }
+    for (let y = 0; y < 8; y++) {
+      const row = [];
+      for (let x = 0; x < 16; x++) { const on = (x * (y + 3)) % 5 === 0, head = x === step % 16; row.push(head ? 76 : 0, on ? 40 : 2, on ? 60 - y * 6 : 3); }
+      onSysex([...HDR, 0x72, y, ...pack7(row), 0xF7]);
+    }
+    const bits = new Array(7).fill(0); for (const n of ["seq1", "play"]) { const i = LIGHTS.indexOf(n); bits[i >> 3] |= 1 << (i & 7); }
+    onSysex([...HDR, 0x75, ...pack7(bits), 0xF7]);
+    step++;
+  }
+  return {
+    start() { onSysex([...HDR, 0x70, 1, ..."Oxi LOOM".split("").map((c) => c.charCodeAt(0)), 0, 48, 0xF7]); tick(); setInterval(tick, 125); },
+    receive(b) { if (b[0] === 0x10 && b[1] !== 2) onSysex([...HDR, 0x73, b[1], b[2], b[3], b[4], 1, 0xF7]); else if (b[0] === 0x10) onSysex([...HDR, 0x73, 2, b[2], 0, b[4], 1, 0xF7]); },
+  };
+})();
+start();
+</script>
+</body>
+</html>

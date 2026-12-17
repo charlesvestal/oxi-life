@@ -12,7 +12,15 @@ cc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     "$root/src/transport.c" "$root/src/record.c" "$root/src/params.c" \
     -DPK_HOST "$root/src/synth/pk.c" \
     -o "$out/test_main"
+
+cc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -I"$root/src/mirror" \
+    "$root/test/mirror_test.c" "$root/src/mirror/mirror_core.c" -o "$out/mirror_test"
+"$out/mirror_test"
 "$out/test_main"
+
+cc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -I"$root/src/mirror" \
+    "$root/test/mirror_test.c" "$root/src/mirror/mirror_core.c" -o "$out/mirror_test"
+"$out/mirror_test"
 
 if [ -f "$root/external/plinky-life/harness/build.sh" ]; then
     echo "plinky-life harness:"

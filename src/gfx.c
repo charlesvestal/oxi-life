@@ -9,6 +9,8 @@
 /* Same layout as the display's memory: frame[page][column], bit 0 at the top. */
 static uint8_t frame[DISPLAY_PAGES][DISPLAY_WIDTH];
 
+const uint8_t (*gfx_frame(void))[DISPLAY_WIDTH] { return frame; }
+
 void gfx_clear(void) { memset(frame, 0, sizeof(frame)); }
 
 void gfx_pixel(int x, int y, bool on)

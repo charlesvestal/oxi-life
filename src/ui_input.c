@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "mirror.h"
 #include "output.h"
 #include "store.h"
 #include "system.h"
@@ -149,7 +150,7 @@ static void scroll(ui_t *u, int dir)
 void ui_tick(ui_t *u, uint32_t now_ms)
 {
     if (u->held == BTN_COUNT) return;
-    if (!button_pressed(u->held)) { u->held = BTN_COUNT; return; }
+    if (!button_down(u->held)) { u->held = BTN_COUNT; return; }
     if ((int32_t)(now_ms - u->repeat_at) < 0) return;
     scroll(u, u->held == BTN_UP ? -1 : 1);
     u->repeat_at = now_ms + REPEAT_MS;
@@ -157,9 +158,9 @@ void ui_tick(ui_t *u, uint32_t now_ms)
 
 static void voice_button(ui_t *u, int v)
 {
-    if (button_pressed(BTN_MUTE)) {
+    if (button_down(BTN_MUTE)) {
         engine_set_mute(u->e, v, !u->e->s.muted[v]);
-    } else if (button_pressed(BTN_SHIFT)) {
+    } else if (button_down(BTN_SHIFT)) {
         engine_toggle_solo(u->e, v);
     } else {
         if (u->keyboard && v != u->voice) engine_keys_release(u->e);
@@ -170,7 +171,7 @@ static void voice_button(ui_t *u, int v)
 
 static void button(ui_t *u, button_t b, uint32_t now_ms)
 {
-    bool shift = button_pressed(BTN_SHIFT);
+    bool shift = button_down(BTN_SHIFT);
     engine_t *e = u->e;
 
     switch (b) {
@@ -245,9 +246,11 @@ void ui_event(ui_t *u, const control_event_t *ev, uint32_t now_ms)
 
 void ui_encoders(ui_t *u, uint32_t now_ms)
 {
-    bool shift = button_pressed(BTN_SHIFT);
+    bool shift = button_down(BTN_SHIFT);
     for (int i = 0; i < ENC_COUNT; ++i) {
         int d = enc_read(i);
+        mirror_turned(i, d);
+        d += mirror_take_turn(i);
         if (!d) continue;
 
         if (u->mode != MODE_PAGES) {

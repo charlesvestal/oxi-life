@@ -11,8 +11,10 @@
 #include "cv.h"
 #include "display.h"
 #include "engine.h"
+#include "gfx.h"
 #include "leds.h"
 #include "midi.h"
+#include "mirror.h"
 #include "output.h"
 #include "store.h"
 #include "synth/synth.h"
@@ -52,6 +54,7 @@ static void read_midi(uint32_t now_us)
     while (midi_read(&m)) {
         uint8_t status = m.data[0];
         if (status == 0xF0) {
+            if (mirror_midi(&m)) continue;
             if (m.port == MIDI_USB && m.len == sizeof(bootloader_sysex) &&
                 memcmp(m.data, bootloader_sysex, sizeof(bootloader_sysex)) == 0)
                 enter_bootloader();
@@ -119,7 +122,11 @@ int main(void)
         transport_jack(&tr, clock_in_count(), clock_in_last_us(), now_us);
 
         control_event_t ev;
-        while (controls_read(&ev)) ui_event(&ui, &ev, now_ms);
+        for (;;) {   /* the panel's presses, then the computer's */
+            if (controls_read(&ev)) mirror_control(&ev);
+            else if (!mirror_take(&ev)) break;
+            ui_event(&ui, &ev, now_ms);
+        }
         ui_encoders(&ui, now_ms);
         ui_tick(&ui, now_ms);
 
@@ -146,5 +153,6 @@ int main(void)
             next_screen = now_ms + SCREEN_FRAME_MS;
             ui_draw_screen(&ui, now_ms);
         }
+        mirror_poll(gfx_frame(), (const uint8_t (*)[16][3])ui_pad_rgb, ui_lights, "Oxi Life", OXI_LIFE_VERSION);
     }
 }

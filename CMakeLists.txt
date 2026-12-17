@@ -23,6 +23,8 @@ oxi_one_add_firmware(oxi_life
     src/ui_input.c
     src/ui_grid.c
     src/ui_screen.c
+    src/mirror/mirror.c
+    src/mirror/mirror_core.c
     src/synth/pk.c
     src/synth/synth.c
     src/synth/usb_audio.c
@@ -33,6 +35,7 @@ oxi_one_add_firmware(oxi_life
 target_include_directories(oxi_life PRIVATE
     src
     src/synth
+    src/mirror
     external/plinky-life/src
     ${OXI_ONE_SDK}/examples/common
 )
@@ -41,6 +44,11 @@ target_compile_options(oxi_life PRIVATE -Wall -Wextra -Werror)
 # audio driver is third-party code; it is not held to -Werror.
 set_source_files_properties(src/synth/pk.c src/synth/synth.c PROPERTIES COMPILE_OPTIONS "-O2")
 set_source_files_properties(${OXI_ONE_TINYUSB_DIR}/class/audio/audio_device.c PROPERTIES COMPILE_OPTIONS "-Wno-error")
+
+# The mirror (src/mirror/mirror.h): lets anything on the computer that can send
+# MIDI to the OXI ONE watch and drive it. Turn it off for a release.
+option(OXI_MIRROR "Build in the mirror (live view and remote control over USB)" ON)
+target_compile_definitions(oxi_life PRIVATE OXI_MIRROR=$<BOOL:${OXI_MIRROR}> OXI_LIFE_VERSION="1.0")
 
 # debug_init(): lets tools/oxi_one_debug.py read memory and restart into the
 # bootloader over USB. For development only: anything on USB can read RAM.

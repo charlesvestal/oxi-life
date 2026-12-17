@@ -2,6 +2,7 @@
 #ifndef GFX_H
 #define GFX_H
 
+#include <stdint.h>
 #include <stdbool.h>
 
 #define GFX_CHAR_W 6   /* 5 pixels plus a space */
@@ -13,5 +14,7 @@ void gfx_rect(int x, int y, int w, int h, bool on);
 int gfx_text(int x, int y, const char *s, bool on, int scale);
 int gfx_text_width(const char *s, int scale);
 void gfx_flush(void);
+/* the frame buffer: [page][column], as the display takes it */
+const uint8_t (*gfx_frame(void))[128];
 
 #endif

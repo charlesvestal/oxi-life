@@ -9,9 +9,14 @@
 #include <stdint.h>
 
 #include "controls.h"
+#include "leds.h"
 #include "engine.h"
 #include "params.h"
 #include "transport.h"
+
+/* what the pads and button lights show (ui_grid.c), for the mirror */
+extern uint8_t ui_pad_rgb[8][16][3];
+extern bool ui_lights[LED_BUTTON_COUNT];
 
 typedef enum { MODE_PAGES = 0, MODE_SAVE, MODE_LOAD } ui_mode_t;
 

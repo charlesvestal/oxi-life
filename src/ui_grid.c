@@ -1,5 +1,10 @@
 #include "leds.h"
+#include "mirror.h"
 #include "ui.h"
+
+/* what the pads and button lights show, for the mirror */
+uint8_t ui_pad_rgb[8][16][3];
+bool ui_lights[LED_BUTTON_COUNT];
 
 #define FLASH_US 120000u   /* how long a sounding cell shows magenta */
 
@@ -17,7 +22,11 @@ static const rgb_t alive = { 22, 22, 26 };
 static const rgb_t sounding = { 60, 0, 66 };
 static const rgb_t pressed = { 50, 50, 58 };
 
-static void set(int x, int y, rgb_t c) { leds_set(x, y, c.r, c.g, c.b); }
+static void set(int x, int y, rgb_t c)
+{
+    leds_set(x, y, c.r, c.g, c.b);
+    ui_pad_rgb[y][x][0] = c.r, ui_pad_rgb[y][x][1] = c.g, ui_pad_rgb[y][x][2] = c.b;
+}
 
 static void draw_world(const ui_t *u, uint32_t now_us)
 {
@@ -84,8 +93,8 @@ void ui_draw_buttons(const ui_t *u, uint32_t now_ms)
     want[LED_KEYBOARD] = u->keyboard;
     want[LED_SAVE] = u->mode == MODE_SAVE && (!u->confirm || blink);
     want[LED_LOAD] = u->mode == MODE_LOAD;
-    want[LED_SHIFT] = button_pressed(BTN_SHIFT);
-    want[LED_MUTE] = button_pressed(BTN_MUTE);
+    want[LED_SHIFT] = button_down(BTN_SHIFT);
+    want[LED_MUTE] = button_down(BTN_MUTE);
     want[LED_BACK] = !(u->group == GROUP_GLOBAL && u->page[GROUP_GLOBAL] == 0 && u->mode == MODE_PAGES);
     want[LED_CONFIG] = u->group == GROUP_CONFIG;
     want[LED_UP] = u->window > 0;
@@ -105,6 +114,7 @@ void ui_draw_buttons(const ui_t *u, uint32_t now_ms)
     for (int i = 0; i < LED_BUTTON_COUNT; ++i) {
         if (primed && shown[i] == (int8_t)want[i]) continue;
         shown[i] = (int8_t)want[i];
+        ui_lights[i] = want[i];
         leds_button((button_led_t)i, want[i]);
     }
     primed = true;

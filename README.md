@@ -180,6 +180,40 @@ are the same as on the Plinky.
 
 With an external clock, the transport stops when the clock has been silent for 2 s.
 
+## Mirror: see and drive it from the computer
+
+Over the same USB cable, a computer can watch the OLED, the pads and the
+button lights live, and press pads and buttons and turn the encoders. A port
+of the E16 launcher's mirror.
+
+- **In a browser:** open `tools/mirror/index.html` in Chrome or Edge (Safari
+  has no Web MIDI) and allow MIDI. It's laid out like the MK1 panel (after the
+  Quick Guide 4.2), and labels light as the OXI ONE lights them. Click a pad or button to press it; it stays
+  down while you hold the mouse. Shift-click or right-click latches it down,
+  so you can hold Shift and press something else. Scroll or drag on an encoder to turn
+  it, click to push. `index.html?demo` shows made-up data without an OXI ONE.
+- **On the command line** (`pip install python-rtmidi`):
+
+  ```sh
+  tools/mirror.py screen                  # the OLED as text, lit buttons, pad colours
+  tools/mirror.py "screen panel.png"      # also a picture of the OLED and pads
+  tools/mirror.py "press arranger" "pad 3 1" "turn 1 -2" "hold shift 0.5" screen
+  tools/mirror.py "watch 10"              # print every press and turn for 10 s
+  ```
+
+The stream runs only while something asks for it (a keepalive every second;
+it stops 3 s after the last), so a closed tab costs nothing. Anything the
+computer holds down is let go when it stops. Clock timing is the same with
+the stream on (measured: 0.29 ms spread either way). The protocol is in
+`src/mirror/mirror_core.h`.
+
+**Security:** while the mirror is built in, anything on the computer that can
+send MIDI to the OXI ONE can watch and drive it. Build with
+`-DOXI_MIRROR=OFF` to leave it out.
+
+A save or load pressed from the computer writes or reads the flash like one
+pressed on the OXI ONE.
+
 ## Building
 
 Needs the [OXI ONE MK1 SDK](https://github.com/OXI-Instruments/OXI-ONE-MK1-SDK)
