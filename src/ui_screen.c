@@ -115,7 +115,7 @@ static void draw_store(const ui_t *u)
     gfx_text(RIGHT_X + (RIGHT_W - gfx_text_width(slot, 2)) / 2, 14, slot, true, 2);
     const char *state = store_slot_used(u->slot) ? "USED" : "EMPTY";
     gfx_text(RIGHT_X + (RIGHT_W - gfx_text_width(state, 1)) / 2, 32, state, true, 1);
-    const char *hint = !save ? "PUSH 1 LOAD" : u->confirm ? "PUSH AGAIN" : "PUSH 1 SAVE";
+    const char *hint = save && u->confirm ? "PUSH AGAIN" : "PUSH ENC 1";
     gfx_text(RIGHT_X + 3, 50, hint, true, 1);
 }
 
