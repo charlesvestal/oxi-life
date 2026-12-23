@@ -90,9 +90,10 @@ void ui_draw_buttons(const ui_t *u, uint32_t now_ms)
     want[LED_PLAY] = u->t->running;
     want[LED_STOP] = !u->t->running;
     want[LED_REC] = e->s.freeze;
-    want[LED_KEYBOARD] = u->keyboard;
-    want[LED_SAVE] = u->mode == MODE_SAVE && (!u->confirm || blink);
-    want[LED_LOAD] = u->mode == MODE_LOAD;
+    want[LED_KEYBOARD] = true;          /* always usable, like Random */
+    want[LED_PREVIEW] = u->keyboard;    /* the second label: keyboard mode is on */
+    want[LED_SAVE] = !(u->mode == MODE_SAVE && u->confirm) || blink;   /* blinks to ask again */
+    want[LED_LOAD] = true;
     want[LED_SHIFT] = button_down(BTN_SHIFT);
     want[LED_MUTE] = button_down(BTN_MUTE);
     want[LED_BACK] = !(u->group == GROUP_GLOBAL && u->page[GROUP_GLOBAL] == 0 && u->mode == MODE_PAGES);

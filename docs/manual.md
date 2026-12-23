@@ -114,6 +114,9 @@ been, not where it stopped. A solo silences the other three.
   under the number marks the voice being edited.
 - **Play / Stop:** which state the transport is in.
 - **Rec:** the world is frozen.
+- **Keyboard:** always lit. **Preview**, its second label, lights while the pads
+  are a keyboard.
+- **Save / Load:** always lit. Save blinks while it waits for the second push.
 - **Back:** lit everywhere except the HOME page. **Config:** the settings pages.
 - **Up / Down:** there's more of the world above or below the pads.
 
