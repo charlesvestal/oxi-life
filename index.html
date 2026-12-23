@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Oxi Life</title>
+<style>
+  :root { color-scheme: dark; --teal: #35c9cc; }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; padding: 32px 20px 60px; max-width: 680px; background: #0f0f11; color: #d4d4d6;
+         font: 16px/1.55 -apple-system, system-ui, sans-serif; }
+  h1 { margin: 0 0 4px; font-size: 30px; color: #fff; }
+  h2 { margin: 36px 0 8px; font-size: 19px; color: #fff; }
+  a { color: var(--teal); }
+  img { width: 100%; border-radius: 10px; margin: 16px 0 4px; }
+  li { margin: 8px 0; }
+  .warn { margin: 20px 0; padding: 12px 16px; background: #2d2614; border-left: 4px solid #dbab3b; border-radius: 6px; color: #f0e6cb; }
+  .box { padding: 18px; background: #1b1b1e; border-radius: 12px; }
+  button { padding: 12px 22px; border: 0; border-radius: 8px; background: var(--teal); color: #062021;
+           font: 600 16px/1.2 inherit; font-family: inherit; cursor: pointer; }
+  button:disabled { background: #38383d; color: #a0a0a6; cursor: default; }
+  button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  #status { margin: 0 0 14px; }
+  #status[data-s="bad"] { color: #ff9b8f; }
+  #status[data-s="ok"] { color: #7fe08a; }
+  progress { display: block; width: 100%; height: 12px; margin-top: 16px; accent-color: var(--teal); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Install Oxi Life</h1>
+<p>A Game of Life sequencer for the OXI ONE MK1, over MIDI, CV and gates.
+<a href="https://github.com/charlesvestal/oxi-life">Source</a> ·
+<a href="https://github.com/charlesvestal/oxi-life/blob/main/docs/manual.md">Manual</a> ·
+<a href="mirror.html">Mirror</a></p>
+<img src="screen.png" alt="Oxi Life's screen, with the world and the HOME page, beside its pads">
+
+<div class="warn"><b>For the OXI ONE MK1 only, not the MKII. Back up your projects first.</b>
+Oxi Life replaces the official firmware until you install that again. Installing doesn't touch your
+projects, but saving in Oxi Life can overwrite some of them. This is unofficial firmware, provided without warranty.</div>
+
+<ol>
+  <li>Connect the OXI ONE to this computer over USB and switch it off.</li>
+  <li>Hold <b>Mute</b> and switch it on. It is now in update mode.</li>
+  <li>Connect below, allow MIDI when the browser asks, and install.</li>
+</ol>
+
+<div class="box">
+  <p id="status" role="status">Loading the firmware…</p>
+  <button id="go" disabled>Connect</button>
+  <progress id="bar" max="1" value="0" aria-label="Upload progress" hidden></progress>
+</div>
+
+<h2>If something goes wrong</h2>
+<ul>
+  <li><b>It isn't found:</b> try the Mute step again, use a USB cable that carries data, and close other music software.</li>
+  <li><b>The upload stops:</b> put the OXI ONE in update mode again and install again. Update mode works whatever is installed.</li>
+  <li><b>This browser doesn't work:</b> use Chrome or Edge on a computer, or
+    <a href="https://github.com/charlesvestal/oxi-life#install-from-the-command-line">install from the command line</a>.</li>
+</ul>
+<h2>Going back to the official firmware</h2>
+<p>Put the OXI ONE in update mode the same way and install OXI's own update file, as OXI describes.</p>
+
+<script>
+"use strict";
+/* The same steps as the SDK's oxi_one_upload.py: restart the bootloader's page
+   counter, send each page and wait for its confirmation, then reset. */
+const PORT = "oxi one fw update", RUNNING = "oxi life";
+const HEADER = [0xF0, 0x00, 0x21, 0x5B, 0x00, 0x01];
+const RESTART = [...HEADER, 0x00, 0x55, 0xF7], EXIT = [...HEADER, 0x00, 0x52, 0xF7];
+const ENTER_UPDATE = [...HEADER, 0x7D, 0x04, 0xF7];   /* answered by a running Oxi Life */
+const ACK = 0x53, NACK = 0x54;
+const PAGE_BYTES = 6 + 2 + 2 * 2049 + 1, SETTLE_MS = 200, ACK_TIMEOUT_MS = 4000;
+
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let access = null, messages = null, busy = false, done = false;
+
+function status(text, kind = "") { $("status").textContent = text; $("status").dataset.s = kind; }
+
+function split(data) {
+  const out = [];
+  let start = -1;
+  data.forEach((b, i) => {
+    if (b === 0xF0) start = i;
+    else if (b === 0xF7 && start >= 0) { out.push(data.slice(start, i + 1)); start = -1; }
+  });
+  const starts = (m, tail) => [...HEADER, ...tail].every((b, i) => m[i] === b);
+  const final = out[out.length - 1];
+  if (out.length < 2 || !starts(final, [0x00, 0x7F]) ||
+      !out.slice(0, -1).every((m) => m.length === PAGE_BYTES && starts(m, [0x00, 0x7E])))
+    throw new Error("The firmware file is damaged. Reload the page.");
+  return out;
+}
+
+function find(map, name) {
+  return [...map.values()].find((p) => p.state === "connected" && (p.name || "").toLowerCase().includes(name));
+}
+const inUpdateMode = () => find(access.outputs, PORT) && find(access.inputs, PORT);
+
+function refresh() {
+  if (busy || !messages) return;
+  const go = $("go");
+  go.disabled = false;
+  if (!access) { go.textContent = "Connect"; status("Ready. Put the OXI ONE in update mode, then connect."); return; }
+  if (inUpdateMode()) { done = false; go.textContent = "Install Oxi Life"; status("OXI ONE found in update mode.", "ok"); return; }
+  if (done) { go.disabled = true; go.textContent = "Installed"; return; }
+  if (find(access.outputs, RUNNING)) {
+    go.textContent = "Restart into update mode";
+    status("Oxi Life is already running on the OXI ONE. Restart it to update.");
+    return;
+  }
+  go.disabled = true;
+  go.textContent = "Waiting for the OXI ONE";
+  status("No OXI ONE in update mode yet. Switch it off, hold Mute and switch it on.");
+}
+
+async function connect() {
+  try { access = await navigator.requestMIDIAccess({ sysex: true }); }
+  catch (e) { status("MIDI is blocked. Allow it for this page in the browser's site settings, then reload.", "bad"); return; }
+  access.onstatechange = refresh;
+  refresh();
+}
+
+async function install() {
+  busy = true;
+  const go = $("go"), bar = $("bar"), pages = messages.slice(0, -1);
+  const out = find(access.outputs, PORT), inp = find(access.inputs, PORT);
+  go.disabled = true;
+  go.textContent = "Installing…";
+  bar.hidden = false;
+  bar.value = 0;
+  let reply = null;   /* takes the bootloader's next answer */
+  let failed = null;
+  try {
+    await inp.open();
+    await out.open();
+    inp.onmidimessage = (e) => {
+      const d = e.data;
+      if (d.length === 9 && HEADER.every((b, i) => d[i] === b) && (d[7] === ACK || d[7] === NACK) && reply) reply(d[7]);
+    };
+    await sleep(SETTLE_MS);
+    out.send(RESTART);
+    await sleep(SETTLE_MS);
+    for (let n = 0; n < pages.length; ++n) {
+      const answer = new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(0), ACK_TIMEOUT_MS);
+        reply = (r) => { clearTimeout(timer); resolve(r); };
+      });
+      out.send(pages[n]);
+      const r = await answer;
+      reply = null;
+      if (r !== ACK) throw new Error(r === NACK ? `The OXI ONE refused page ${n + 1}.` : `The OXI ONE didn't answer page ${n + 1}.`);
+      bar.value = (n + 1) / pages.length;
+      status(`Installing: page ${n + 1} of ${pages.length}. Don't disconnect or close this page.`);
+    }
+    out.send(messages[messages.length - 1]);
+    out.send(EXIT);
+  } catch (e) {
+    failed = e;
+    try { out.send(EXIT); } catch (_) { /* it's gone */ }
+  }
+  inp.onmidimessage = null;
+  await sleep(SETTLE_MS);
+  try { await inp.close(); await out.close(); } catch (_) { /* it restarted */ }
+  busy = false;
+  bar.hidden = true;
+  if (failed) {
+    go.disabled = false;
+    go.textContent = "Try again";
+    status(`${failed.message} Put it in update mode again (off, hold Mute, on), then try again.`, "bad");
+  } else {
+    done = true;
+    go.textContent = "Installed";
+    status("Done. The OXI ONE restarts into Oxi Life: press Play.", "ok");
+  }
+}
+
+$("go").onclick = () => {
+  if (busy) return;
+  if (!access) connect();
+  else if (inUpdateMode()) install();
+  else if (find(access.outputs, RUNNING)) { find(access.outputs, RUNNING).send(ENTER_UPDATE); status("Restarting into update mode…"); }
+  else refresh();
+};
+window.addEventListener("beforeunload", (e) => { if (busy) e.preventDefault(); });
+
+(async () => {
+  if (!navigator.requestMIDIAccess) { status("This browser has no Web MIDI. Open this page in Chrome or Edge on a computer.", "bad"); return; }
+  try {
+    const res = await fetch("oxi_life.syx", { cache: "no-cache" });
+    if (!res.ok) throw new Error("The firmware didn't load. Reload the page.");
+    messages = split(new Uint8Array(await res.arrayBuffer()));
+    refresh();
+  } catch (e) { status(e.message, "bad"); }
+})();
+</script>
+</body>
+</html>
