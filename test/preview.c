@@ -9,6 +9,7 @@
 #include "display.h"
 #include "engine.h"
 #include "leds.h"
+#include "mirror.h"
 #include "output.h"
 #include "store.h"
 #include "synth/synth.h"
@@ -47,6 +48,9 @@ void system_enter_bootloader(void) { exit(0); }
 void system_delay_ms(uint32_t ms) { (void)ms; }
 bool synth_streaming(void) { return true; }
 int synth_load(void) { return 34; }
+bool mirror_button_held(button_t b) { (void)b; return false; }
+int mirror_take_turn(int enc) { (void)enc; return 0; }
+void mirror_turned(int enc, int steps) { (void)enc; (void)steps; }
 
 /* --- the picture ------------------------------------------------------------ */
 

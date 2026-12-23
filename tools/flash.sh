@@ -7,7 +7,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 sdk=${OXI_ONE_SDK:-$root/../oxi-one-sdk}
 bin=${1:-$root/build/oxi_life.bin}
 
-ports() { python3 -c 'import mido; print("\n".join(mido.get_output_names()))'; }
+ports() { python3 -c 'import rtmidi; print("\n".join(rtmidi.MidiOut().get_ports()))'; }
 
 if ! ports | grep -q "OXI ONE FW Update"; then
     python3 "$sdk/tools/oxi_one_debug.py" --port "Oxi Life" bootloader

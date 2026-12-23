@@ -9,6 +9,18 @@ Oxi Life is MIT-licensed (`LICENSE`).
 | `external/plinky-life` | [plinky-life](https://github.com/charlesvestal/plinky-life), Charles Vestal | MIT |
 | Everything else | Oxi Life | MIT |
 
+The built firmware (`.syx`, `.bin`, `.hex`) also contains the code below. Its notices are in
+`THIRD-PARTY-LICENSES.txt`, which goes with every release.
+
+| What | Licence |
+|---|---|
+| [OXI ONE MK1 SDK](https://github.com/OXI-Instruments/OXI-ONE-MK1-SDK), OXI Instruments | MIT |
+| [TinyUSB](https://github.com/hathach/tinyusb) | MIT |
+| STM32F4 HAL, STMicroelectronics | BSD-3-Clause |
+| CMSIS, Arm; CMSIS device files, STMicroelectronics | Apache-2.0 |
+| X11 5x7 font | public domain |
+| newlib, the C library | BSD and similar |
+
 Plinky's software is MIT-licensed. Its logo and panel design are CC BY-SA 4.0, and
 neither is used here. Plinky's notice:
 

@@ -9,7 +9,7 @@ tmp=${TMPDIR:-/tmp}/oxi-life-preview
 mkdir -p "$tmp"
 
 cc -std=c11 -O1 -Wall -Wextra -Werror \
-    -I"$root/src" -I"$root/external/plinky-life/src" \
+    -I"$root/src" -I"$root/src/mirror" -I"$root/external/plinky-life/src" \
     -I"$sdk/bsp/include" -I"$sdk/examples/common" \
     "$root/test/preview.c" "$root/src/engine.c" "$root/src/swing.c" \
     "$root/src/transport.c" "$root/src/params.c" "$root/src/gfx.c" \

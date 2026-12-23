@@ -343,7 +343,9 @@ shared by the four sequencer voices, then a delay and a shimmer reverb. It
 renders only while something plays it, and uses about 55% of the CPU while
 it does.
 
-SYNTH on the AUDIO page picks where it plays:
+SYNTH on the AUDIO page picks where it plays. To use Oxi Life as a sequencer
+only, set it to OFF: MIDI, CV, gates and clock work the same, and the FX, SOUND
+and ENV pages do nothing. Save it with SAVE on the SYSTEM page.
 
 | Synth | |
 |---|---|
@@ -459,7 +461,8 @@ buttons and turn the encoders.
 
 ### In a browser
 
-Open `tools/mirror/index.html` in Chrome or Edge and allow MIDI when asked.
+Open [the mirror](https://charlesvestal.github.io/oxi-life/mirror.html)
+(`tools/mirror/index.html` in the repository) in Chrome or Edge and allow MIDI when asked.
 Safari has no Web MIDI, so it doesn't work there.
 
 - **Click** a pad or button to press it; it stays down while you hold the
@@ -501,13 +504,10 @@ tools/mirror.py "watch 10"              # print every press and turn for 10 s
 ## 14. Installing and updating
 
 **The first time:** switch the OXI ONE off, hold **Mute**, and switch it on.
-It starts its bootloader. Then, from this repository:
+It starts its bootloader. Then install the release as the
+[README](../README.md#install) describes, or, from this repository, build and install with `make upload`.
 
-```sh
-make upload
-```
-
-**After that,** with Oxi Life running and connected over USB:
+**After that,** from this repository, with Oxi Life running and connected over USB:
 
 ```sh
 make flash
